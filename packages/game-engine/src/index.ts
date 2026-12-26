@@ -6,3 +6,4 @@ export * from './playable-slice.ts';
 export * from './admission.ts';
 export * from './continuation.ts';
 export * from './deck-invariants.ts';
+export * from './families/simple-effects.ts';

@@ -115,4 +115,5 @@ export interface CanonicalGameState {
   readonly lifecycle?: CanonicalGameLifecycle;
   readonly turn?: CanonicalTurnState | null;
   readonly forcedQueue?: readonly CanonicalForcedQueueItem[];
+  readonly pendingWild?: { readonly actorPlayerId: PlayerId; readonly cardInstanceId: CardInstanceId } | null;
 }

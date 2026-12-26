@@ -14,6 +14,9 @@ function fingerprint(command: GameCommandPayload): string {
 }
 
 function botCommand(state: CanonicalGameState, actorPlayerId: string): GameCommandPayload {
+  if (state.pendingWild?.actorPlayerId === actorPlayerId) {
+    return { kind: 'SELECT_WILD_COLOR', color: 'lime' };
+  }
   const hand = state.zones.hands[actorPlayerId] ?? [];
   const playable = hand.find((cardInstanceId) =>
     isExecutableCardPlay(state, actorPlayerId, cardInstanceId)
@@ -34,11 +37,14 @@ export async function advanceSimulationBots(input: {
 
     while (
       state.lifecycle?.phase === 'active' &&
-      state.turn?.currentPlayerId &&
-      state.turn.currentPlayerId !== input.humanPlayerId
+      (
+        (state.pendingWild && state.pendingWild.actorPlayerId !== input.humanPlayerId) ||
+        (state.turn?.currentPlayerId && state.turn.currentPlayerId !== input.humanPlayerId && state.rootFlow === null)
+      )
     ) {
       if (actionCount >= 32) throw new Error('SIMULATION_BOT_ADVANCE_LIMIT');
-      const actorPlayerId = state.turn.currentPlayerId;
+      const actorPlayerId = state.pendingWild?.actorPlayerId ?? state.turn?.currentPlayerId;
+      if (!actorPlayerId) break;
       const command = botCommand(state, actorPlayerId);
       const resolved = resolvePlayableEngineCommand({ actorPlayerId, command });
       const transition = runEngineTransition({

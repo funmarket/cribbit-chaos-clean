@@ -7,6 +7,7 @@ import type {
   JoinSessionRequest,
   LoginMethodsView,
   PlayCardCommandPayload,
+  SelectWildColorCommandPayload,
   SessionProjectionResponse,
   TelegramLinkCodeResponse,
   WebLoginRequest,
@@ -51,6 +52,7 @@ export interface CribbitApiClient {
   startGame(sessionId: string): Promise<GameViewProjection>;
   drawCard(sessionId: string, expectedRevision: number, commandId?: string): Promise<ExecuteGameCommandResponse>;
   playCard(sessionId: string, expectedRevision: number, cardInstanceId: string, commandId?: string): Promise<ExecuteGameCommandResponse>;
+  selectWildColor(sessionId: string, expectedRevision: number, color: SelectWildColorCommandPayload['color'], commandId?: string): Promise<ExecuteGameCommandResponse>;
 }
 
 function joinUrl(baseUrl: string, path: string): string {
@@ -81,7 +83,7 @@ export function createCribbitApiClient(options: CribbitApiClientOptions = {}): C
     return decodeJson<T>(response);
   };
 
-  async function command(sessionId: string, body: { readonly commandId?: string; readonly expectedRevision: number; readonly command: DrawCardCommandPayload | PlayCardCommandPayload }): Promise<ExecuteGameCommandResponse> {
+  async function command(sessionId: string, body: { readonly commandId?: string; readonly expectedRevision: number; readonly command: DrawCardCommandPayload | PlayCardCommandPayload | SelectWildColorCommandPayload }): Promise<ExecuteGameCommandResponse> {
     return request<ExecuteGameCommandResponse>(`/sessions/${encodeURIComponent(sessionId)}/commands`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
@@ -168,6 +170,14 @@ export function createCribbitApiClient(options: CribbitApiClientOptions = {}): C
         ...(commandId ? { commandId } : {}),
         expectedRevision,
         command: { kind: 'PLAY_CARD', cardInstanceId }
+      });
+    },
+
+    selectWildColor(sessionId, expectedRevision, color, commandId) {
+      return command(sessionId, {
+        ...(commandId ? { commandId } : {}),
+        expectedRevision,
+        command: { kind: 'SELECT_WILD_COLOR', color }
       });
     }
   };

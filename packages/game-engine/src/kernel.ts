@@ -268,6 +268,13 @@ export function validateCanonicalState(state: CanonicalGameState): void {
     }
   }
 
+  if (state.pendingWild) {
+    assertKnownPlayer(knownPlayers, state.pendingWild.actorPlayerId, 'Pending Wild');
+    if (state.rootFlow === null) {
+      throw new Error('Pending Wild requires an active root flow');
+    }
+  }
+
   if (state.winnerBoundary.status === 'declared') {
     assertKnownPlayer(
       knownPlayers,

@@ -50,6 +50,8 @@ export interface GameViewProjection {
   readonly availableActions: {
     readonly canDraw: boolean;
     readonly playableCardIds: readonly string[];
+    readonly canSelectWildColor: boolean;
+    readonly wildColors: readonly Exclude<ProjectionCardColor, null>[];
   };
   readonly dueAtEpochMs: number | null;
 }

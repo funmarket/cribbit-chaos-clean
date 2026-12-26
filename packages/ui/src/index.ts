@@ -13,7 +13,7 @@ const STYLE_ID_BY_SURFACE = {
   web: 'cribbit-web-styles',
   telegram: 'cribbit-telegram-styles',
 } as const;
-export interface GameTableHandlers { readonly onDraw?: () => void; readonly onPlay?: (cardInstanceId: string) => void; readonly onStart?: () => void; }
+export interface GameTableHandlers { readonly onDraw?: () => void; readonly onPlay?: (cardInstanceId: string) => void; readonly onSelectWildColor?: (color: 'lime' | 'orange' | 'cyan' | 'purple') => void; readonly onStart?: () => void; }
 export interface MountedGameTable { (): void; update(projection: GameViewProjection): void; }
 export function ensureCribbitStyles(surface?: 'web' | 'telegram'): void {
   const inferredSurface =
@@ -41,6 +41,12 @@ export function mountGameTable(root: HTMLElement, projection: GameViewProjection
     const target = event.target instanceof Element ? event.target : null;
     if (!target) return;
     if (target.closest('[data-action="draw-card"]')) { handlers.onDraw?.(); return; }
+    const wildTarget = target.closest<HTMLElement>('[data-action="select-wild-color"]');
+    if (wildTarget) {
+      const color = wildTarget.dataset.wildColor;
+      if (color === 'lime' || color === 'orange' || color === 'cyan' || color === 'purple') handlers.onSelectWildColor?.(color);
+      return;
+    }
     const playTarget = target.closest<HTMLElement>('[data-action="play-card"]');
     if (playTarget) {
       const directCard = playTarget.closest<HTMLElement>('[data-card-id]');

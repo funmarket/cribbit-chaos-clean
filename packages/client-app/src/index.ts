@@ -176,6 +176,17 @@ export function bootstrap(root: HTMLElement, platform: PlatformAdapter, options:
     });
   };
 
+  const selectWildColor = (color: 'lime' | 'orange' | 'cyan' | 'purple'): void => {
+    const player = state.player;
+    const projection = state.projection;
+    if (!player || !projection || !projection.availableActions.canSelectWildColor) return;
+    void withBusy(async () => {
+      const result = await api.selectWildColor(player.sessionId, projection.revision, color);
+      if (!result.ok) throw new Error(result.reason ?? result.code);
+      setState({ projection: result.projection });
+    });
+  };
+
   const bindSimulationControls = (): void => {
     root.querySelectorAll<HTMLButtonElement>('[data-action="demo-game"]').forEach(button => {
       button.addEventListener('click', (event) => {
@@ -236,6 +247,13 @@ export function bootstrap(root: HTMLElement, platform: PlatformAdapter, options:
         if (card?.dataset.cardId) {
           event.preventDefault();
           playCard(card.dataset.cardId);
+        }
+      }
+      if (action === 'select-wild-color') {
+        const color = target.closest<HTMLElement>('[data-wild-color]')?.dataset.wildColor;
+        if (color === 'lime' || color === 'orange' || color === 'cyan' || color === 'purple') {
+          event.preventDefault();
+          selectWildColor(color);
         }
       }
     };
@@ -343,7 +361,7 @@ export function bootstrap(root: HTMLElement, platform: PlatformAdapter, options:
     root.innerHTML = '<div data-game-table-root></div>';
     const target = root.querySelector<HTMLElement>('[data-game-table-root]');
     if (!target) throw new Error('Game table mount missing');
-    table = mountGameTable(target, state.projection, { onDraw: drawCard, onPlay: playCard }, 'telegram');
+    table = mountGameTable(target, state.projection, { onDraw: drawCard, onPlay: playCard, onSelectWildColor: selectWildColor }, 'telegram');
     unmountTelegramPresentation = mountTelegramTopMenuController(target, {
       inGame: true,
       connected: false,

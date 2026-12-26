@@ -5,7 +5,8 @@ import type {
   GameCommandPayload,
   GameViewCard,
   GameViewProjection,
-  PlayCardCommandPayload
+  PlayCardCommandPayload,
+  SelectWildColorCommandPayload
 } from '@cribbit/contracts';
 
 import type {
@@ -24,6 +25,13 @@ import {
   assertCanonicalPhysicalConservation,
   isExactCanonicalDeckOrder
 } from './deck-invariants.ts';
+import {
+  applyReverse,
+  applySkip,
+  applyWildColor,
+  beginWildColorSelection,
+  WILD_COLORS
+} from './families/simple-effects.ts';
 
 const OPENING_HAND_SIZE = 7;
 const DEFAULT_MODE_LABEL = 'Clean Web Slice';
@@ -87,7 +95,8 @@ export function createWaitingGameState(input: {
     winnerBoundary: { status: 'ready' },
     lifecycle: { phase: 'waiting', hostPlayerId: input.hostPlayerId },
     turn: null,
-    forcedQueue: []
+    forcedQueue: [],
+    pendingWild: null
   };
 }
 
@@ -153,6 +162,7 @@ export function startPlayableGame(input: {
     },
     winnerBoundary: { status: 'ready' },
     forcedQueue: [],
+    pendingWild: null,
     rootFlow: null,
     continuations: []
   };
@@ -199,8 +209,11 @@ export function isCanonicalHandPlayEligible(state: CanonicalGameState, playerId:
   }
   return card.color === state.turn?.activeColor || card.value === topDiscard.value;
 }
+const EXECUTABLE_PLAY_FAMILIES = new Set(['number', 'skip', 'reverse', 'wild']);
+
 export function isExecutableCardPlay(state: CanonicalGameState, playerId: PlayerId, cardInstanceId: CardInstanceId): boolean {
-  return cardsById.get(cardInstanceId)?.family === 'number' && isCanonicalHandPlayEligible(state, playerId, cardInstanceId);
+  const family = cardsById.get(cardInstanceId)?.family;
+  return family !== undefined && EXECUTABLE_PLAY_FAMILIES.has(family) && isCanonicalHandPlayEligible(state, playerId, cardInstanceId);
 }
 
 function drawCardDefinition(): EngineTransitionDefinition<DrawCardCommandPayload, { readonly actorPlayerId: PlayerId }, EngineEffect> {
@@ -227,15 +240,37 @@ function drawCardDefinition(): EngineTransitionDefinition<DrawCardCommandPayload
 
 function playCardDefinition(): EngineTransitionDefinition<PlayCardCommandPayload, { readonly actorPlayerId: PlayerId }, EngineEffect> {
   return {
-    ruleRefs: ['RULE-NUMBER', 'RULE-TURN', 'RULE-CONTINUATION'],
+    ruleRefs: ['RULE-NUMBER', 'RULE-SKIP', 'RULE-REVERSE', 'RULE-WILD', 'RULE-TURN', 'RULE-CONTINUATION'],
     cardConservation: 'preserve',
     apply({ state, command, authoritativeInputs }) {
       const actorPlayerId = authoritativeInputs.actorPlayerId;
       if (!isActorTurn(state, actorPlayerId)) return { status: 'rejected', reason: 'NOT_CURRENT_TURN' };
       const card = cardsById.get(command.cardInstanceId);
       if (!card) return { status: 'rejected', reason: 'UNKNOWN_CARD_INSTANCE' };
-      if (card.family !== 'number') return { status: 'rejected', reason: 'SPECIAL_FAMILY_NOT_IMPLEMENTED' };
+      if (card.family === 'draw') return { status: 'rejected', reason: 'DRAW_FAMILY_TURN_LOSS_UNRESOLVED' };
+      if (!EXECUTABLE_PLAY_FAMILIES.has(card.family)) return { status: 'rejected', reason: 'SPECIAL_FAMILY_NOT_IMPLEMENTED' };
       if (!isExecutableCardPlay(state, actorPlayerId, command.cardInstanceId)) return { status: 'rejected', reason: 'ILLEGAL_ORDINARY_PLAY' };
+      if (card.family === 'skip') {
+        return {
+          status: 'accepted',
+          state: applySkip(state, actorPlayerId, command.cardInstanceId),
+          effects: [{ kind: 'CARD_PLAYED', playerId: actorPlayerId, cardInstanceId: command.cardInstanceId }]
+        };
+      }
+      if (card.family === 'reverse') {
+        return {
+          status: 'accepted',
+          state: applyReverse(state, actorPlayerId, command.cardInstanceId),
+          effects: [{ kind: 'CARD_PLAYED', playerId: actorPlayerId, cardInstanceId: command.cardInstanceId }]
+        };
+      }
+      if (card.family === 'wild') {
+        return {
+          status: 'accepted',
+          state: beginWildColorSelection(state, actorPlayerId, command.cardInstanceId),
+          effects: [{ kind: 'CARD_PLAYED', playerId: actorPlayerId, cardInstanceId: command.cardInstanceId }]
+        };
+      }
       const nextHand = handFor(state, actorPlayerId).filter((cardId) => cardId !== command.cardInstanceId);
       const nextBase: CanonicalGameState = {
         ...state,
@@ -255,6 +290,22 @@ function playCardDefinition(): EngineTransitionDefinition<PlayCardCommandPayload
           advanceTurn: nextHand.length !== 0
         }),
         effects: [{ kind: 'CARD_PLAYED', playerId: actorPlayerId, cardInstanceId: command.cardInstanceId }]
+      };
+    }
+  };
+}
+
+function selectWildColorDefinition(): EngineTransitionDefinition<SelectWildColorCommandPayload, { readonly actorPlayerId: PlayerId }, EngineEffect> {
+  return {
+    ruleRefs: ['RULE-WILD', 'RULE-CONTINUATION'],
+    cardConservation: 'preserve',
+    apply({ state, command, authoritativeInputs }) {
+      const applied = applyWildColor(state, authoritativeInputs.actorPlayerId, command.color);
+      if (applied.status === 'rejected') return applied;
+      return {
+        status: 'accepted',
+        state: applied.state,
+        effects: [{ kind: 'WILD_COLOR_SELECTED', playerId: authoritativeInputs.actorPlayerId, color: command.color }]
       };
     }
   };
@@ -280,6 +331,7 @@ export function resolvePlayableEngineCommand(input: {
   const authoritativeInputs = { actorPlayerId: input.actorPlayerId };
   if (input.command.kind === 'DRAW_CARD') return { authoritativeInputs, definition: drawCardDefinition() as EngineTransitionDefinition<GameCommandPayload, { readonly actorPlayerId: PlayerId }, EngineEffect> };
   if (input.command.kind === 'PLAY_CARD') return { authoritativeInputs, definition: playCardDefinition() as EngineTransitionDefinition<GameCommandPayload, { readonly actorPlayerId: PlayerId }, EngineEffect> };
+  if (input.command.kind === 'SELECT_WILD_COLOR') return { authoritativeInputs, definition: selectWildColorDefinition() as EngineTransitionDefinition<GameCommandPayload, { readonly actorPlayerId: PlayerId }, EngineEffect> };
   return { authoritativeInputs, definition: unsupportedDefinition() };
 }
 
@@ -325,7 +377,7 @@ export function projectGameView(state: CanonicalGameState, playerId: PlayerId): 
     activeColor: turn?.activeColor ?? null,
     direction: turn?.direction ?? 'clockwise',
     currentTurnPlayerId: turn?.currentPlayerId ?? null,
-    activeEffect: null,
+    activeEffect: state.pendingWild ? 'WILD' : null,
     turnLabel: phase === 'waiting'
       ? 'Waiting for players'
       : winner
@@ -337,7 +389,9 @@ export function projectGameView(state: CanonicalGameState, playerId: PlayerId): 
     canStartGame: phase === 'waiting' && state.lifecycle?.hostPlayerId === playerId && state.players.length >= 2,
     availableActions: {
       canDraw: isActorTurn(state, playerId) && state.zones.drawPile.length > 0,
-      playableCardIds
+      playableCardIds,
+      canSelectWildColor: state.pendingWild?.actorPlayerId === playerId,
+      wildColors: state.pendingWild?.actorPlayerId === playerId ? [...WILD_COLORS] : []
     },
     dueAtEpochMs: state.deadlines[0]?.dueAtEpochMs ?? null
   };

@@ -130,6 +130,15 @@ export function updateWebPresentation(root: HTMLElement, state: WebPresentationB
   setText(root, '#drawPileCount', `${projection.drawPileCount} left`);
   setText(root, '#handCount', `${projection.currentPlayer.hand.length} cards`);
   setHtml(root, '#handScroll', handMarkup(projection));
+  if (projection.availableActions.canSelectWildColor) {
+    setHtml(
+      root,
+      '#activeChallengeCopy',
+      projection.availableActions.wildColors
+        .map((color) => `<button class="button" type="button" data-action="select-wild-color" data-wild-color="${escapeHtml(color)}">${escapeHtml(color)}</button>`)
+        .join(''),
+    );
+  }
   setHtml(root, '#statsGrid', statsGrid(projection));
   setHtml(root, '#champPanel', championPanel(projection));
   setText(root, '#directionLabel', projection.direction === 'clockwise' ? 'Clockwise' : 'Counter-clockwise');

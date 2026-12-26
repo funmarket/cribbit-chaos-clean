@@ -439,7 +439,9 @@ function telegramGameTemplate(projection: GameViewProjection, state: Presentatio
     DRAW_PILE_BACK: telegramCardBackMarkup(),
     PLAYER_RAIL: telegramPlayerRail(projection),
     ACTIVE_STATE: activeStateMarkup,
-    WILD_PICKER: '',
+    WILD_PICKER: projection.availableActions.canSelectWildColor
+      ? `<div class="tg-wild-picker">${projection.availableActions.wildColors.map((color) => `<button class="tg-button" type="button" data-action="select-wild-color" data-wild-color="${esc(color)}">${esc(color)}</button>`).join('')}</div>`
+      : '',
     DECISION_CONTROLS: '',
     HAND_COUNT: String(projection.currentPlayer.hand.length),
     HAND_MARKUP: telegramHandMarkup(projection),
@@ -468,7 +470,7 @@ export function renderCribbitHome(input: { readonly busy: boolean; readonly erro
   if (input.surface === 'telegram') return telegramRoomCreation(input);
   const fixture = {
     ...({} as GameViewProjection),
-    source: 'fixture-preview', sessionId: '', roomName: 'Night Squad', modeLabel: 'Party', round: 1, revision: 0, status: 'waiting', connection: 'connected', players: [], currentPlayer: { playerId: '', hand: [] }, drawPileCount: 0, discardCard: null, activeColor: null, direction: 'clockwise', currentTurnPlayerId: null, activeEffect: null, turnLabel: 'You', winner: null, canStartGame: false, availableActions: { canDraw: false, playableCardIds: [] }, dueAtEpochMs: null,
+    source: 'fixture-preview', sessionId: '', roomName: 'Night Squad', modeLabel: 'Party', round: 1, revision: 0, status: 'waiting', connection: 'connected', players: [], currentPlayer: { playerId: '', hand: [] }, drawPileCount: 0, discardCard: null, activeColor: null, direction: 'clockwise', currentTurnPlayerId: null, activeEffect: null, turnLabel: 'You', winner: null, canStartGame: false, availableActions: { canDraw: false, playableCardIds: [], canSelectWildColor: false, wildColors: [] }, dueAtEpochMs: null,
   } as GameViewProjection;
   return hydrateWebTemplate(fixture, createPresentationState(), 'lobby', input);
 }

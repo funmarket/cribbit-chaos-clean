@@ -7,7 +7,12 @@ export interface PlayCardCommandPayload {
   readonly cardInstanceId: string;
 }
 
-export type KnownGameCommandPayload = DrawCardCommandPayload | PlayCardCommandPayload;
+export interface SelectWildColorCommandPayload {
+  readonly kind: 'SELECT_WILD_COLOR';
+  readonly color: 'lime' | 'orange' | 'cyan' | 'purple';
+}
+
+export type KnownGameCommandPayload = DrawCardCommandPayload | PlayCardCommandPayload | SelectWildColorCommandPayload;
 
 export interface UnknownGameCommandPayload {
   readonly kind: string;
