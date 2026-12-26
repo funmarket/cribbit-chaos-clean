@@ -152,4 +152,8 @@ export function updateWebPresentation(root: HTMLElement, state: WebPresentationB
   root.querySelectorAll<HTMLButtonElement>('[data-draw-control]').forEach(button => {
     setDisabled(button, state.busy || !projection.availableActions.canDraw);
   });
+  setDisabled(root.querySelector<HTMLButtonElement>('[data-action="safety-pass"]'), state.busy || !projection.availableActions.canPass);
+  setDisabled(root.querySelector<HTMLButtonElement>('[data-action="safety-rewind"]'), state.busy || !projection.availableActions.canRewind);
+  setDisabled(root.querySelector<HTMLButtonElement>('[data-action="use-nope"]'), state.busy || !projection.availableActions.canNope);
+  setDisabled(root.querySelector<HTMLButtonElement>('[data-action="safety-flag"]'), state.busy || !projection.availableActions.canFlag);
 }

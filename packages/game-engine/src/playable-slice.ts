@@ -387,6 +387,10 @@ function socialDefinition(): EngineTransitionDefinition<GameCommandPayload, Soci
         applied = rewindSocialPrompt(state, actorPlayerId, authoritativeInputs.roulettePrompt);
       } else if (command.kind === 'FLAG_PROMPT') {
         applied = flagSocialPrompt(state, actorPlayerId);
+      } else if (command.kind === 'APPLY_DEADLINE_TIMEOUT') {
+        const deadline = state.deadlines.find((entry) => entry.deadlineId === command.deadlineId);
+        if (!deadline) applied = { status: 'rejected', reason: 'NO_LEGITIMATE_DEADLINE' };
+        else applied = { status: 'rejected', reason: 'FAMILY_TIMEOUT_CONSEQUENCE_UNRESOLVED' };
       } else {
         return { status: 'rejected', reason: 'UNSUPPORTED_COMMAND_FOR_P7A_SLICE' };
       }
@@ -422,7 +426,8 @@ const SOCIAL_COMMANDS = new Set([
   'PASS_DARE',
   'PLAY_NOPE',
   'REWIND_PROMPT',
-  'FLAG_PROMPT'
+  'FLAG_PROMPT',
+  'APPLY_DEADLINE_TIMEOUT'
 ]);
 
 export function resolvePlayableEngineCommand(input: {

@@ -445,8 +445,8 @@ function telegramGameTemplate(projection: GameViewProjection, state: Presentatio
     DECISION_CONTROLS: '',
     HAND_COUNT: String(projection.currentPlayer.hand.length),
     HAND_MARKUP: telegramHandMarkup(projection),
-    PASS_DISABLED: 'true',
-    REWIND_DISABLED: 'true',
+    PASS_DISABLED: String(!projection.availableActions.canPass),
+    REWIND_DISABLED: String(!projection.availableActions.canRewind),
     STATUS_TONE: 'success',
     STATUS_MESSAGE: projection.source === 'server'
       ? `Connected to shared game session ${esc(projection.sessionId)}.`

@@ -72,6 +72,11 @@ export interface FlagPromptCommandPayload {
   readonly kind: 'FLAG_PROMPT';
 }
 
+export interface ApplyDeadlineTimeoutCommandPayload {
+  readonly kind: 'APPLY_DEADLINE_TIMEOUT';
+  readonly deadlineId: string;
+}
+
 export type KnownGameCommandPayload =
   | DrawCardCommandPayload
   | PlayCardCommandPayload
@@ -88,7 +93,8 @@ export type KnownGameCommandPayload =
   | PassDareCommandPayload
   | PlayNopeCommandPayload
   | RewindPromptCommandPayload
-  | FlagPromptCommandPayload;
+  | FlagPromptCommandPayload
+  | ApplyDeadlineTimeoutCommandPayload;
 
 export interface UnknownGameCommandPayload {
   readonly kind: string;
