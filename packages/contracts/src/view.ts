@@ -40,6 +40,8 @@ export interface GameViewProjection {
   };
   readonly drawPileCount: number;
   readonly discardCard: GameViewCard | null;
+  readonly discardPileCount: number;
+  readonly resolvedDiscard: readonly GameViewCard[];
   readonly activeColor: ProjectionCardColor;
   readonly direction: ProjectionDirection;
   readonly currentTurnPlayerId: string | null;

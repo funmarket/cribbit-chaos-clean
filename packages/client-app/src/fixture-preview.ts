@@ -39,6 +39,8 @@ export function createFixturePreview(status: ProjectionStatus = 'active'): Reado
     },
     drawPileCount: 79,
     discardCard: { instanceId:'discard-cyan-7', family:'number', label:'7', copy:2, color:'cyan', value:7 },
+    discardPileCount: 1,
+    resolvedDiscard: [{ instanceId:'discard-cyan-7', family:'number', label:'7', copy:2, color:'cyan', value:7 }],
     activeColor:'cyan',
     direction:'clockwise',
     currentTurnPlayerId: resolved ? null : 'you',

@@ -442,7 +442,15 @@ function telegramGameTemplate(projection: GameViewProjection, state: Presentatio
     WILD_PICKER: projection.availableActions.canSelectWildColor
       ? `<div class="tg-wild-picker">${projection.availableActions.wildColors.map((color) => `<button class="tg-button" type="button" data-action="select-wild-color" data-wild-color="${esc(color)}">${esc(color)}</button>`).join('')}</div>`
       : '',
-    DECISION_CONTROLS: '',
+    DECISION_CONTROLS: projection.availableActions.canSelectTarget
+      ? projection.availableActions.eligibleTargetIds.map((playerId) => `<button class="tg-button" type="button" data-action="select-social-target" data-target-player-id="${esc(playerId)}">${esc(playerId)}</button>`).join('')
+      : projection.availableActions.canSelectPromptSource
+        ? '<button class="tg-button" type="button" data-action="select-prompt-source" data-prompt-source="roulette">Roulette</button><button class="tg-button" type="button" data-action="select-prompt-source" data-prompt-source="manual">Manual</button>'
+        : projection.availableActions.canCommitPrompt
+          ? `<button class="tg-button" type="button" data-action="commit-social-prompt">Reveal prompt</button>`
+          : projection.availableActions.canAnswer
+            ? '<button class="tg-button" type="button" data-action="answer-live">Answered live</button>'
+            : '',
     HAND_COUNT: String(projection.currentPlayer.hand.length),
     HAND_MARKUP: telegramHandMarkup(projection),
     PASS_DISABLED: String(!projection.availableActions.canPass),
@@ -470,7 +478,7 @@ export function renderCribbitHome(input: { readonly busy: boolean; readonly erro
   if (input.surface === 'telegram') return telegramRoomCreation(input);
   const fixture = {
     ...({} as GameViewProjection),
-    source: 'fixture-preview', sessionId: '', roomName: 'Night Squad', modeLabel: 'Party', round: 1, revision: 0, status: 'waiting', connection: 'connected', players: [], currentPlayer: { playerId: '', hand: [] }, drawPileCount: 0, discardCard: null, activeColor: null, direction: 'clockwise', currentTurnPlayerId: null, activeEffect: null, turnLabel: 'You', winner: null, canStartGame: false, availableActions: { canDraw: false, playableCardIds: [], canSelectWildColor: false, wildColors: [], canSelectTarget: false, eligibleTargetIds: [], canSelectPromptSource: false, canSubmitManualPrompt: false, canCommitPrompt: false, canAnswer: false, canPass: false, canNope: false, nopeCardIds: [], canRewind: false, canFlag: false }, dueAtEpochMs: null, social: null,
+    source: 'fixture-preview', sessionId: '', roomName: 'Night Squad', modeLabel: 'Party', round: 1, revision: 0, status: 'waiting', connection: 'connected', players: [], currentPlayer: { playerId: '', hand: [] }, drawPileCount: 0, discardCard: null, activeColor: null, direction: 'clockwise', currentTurnPlayerId: null, activeEffect: null, turnLabel: 'You', winner: null, canStartGame: false, availableActions: { canDraw: false, playableCardIds: [], canSelectWildColor: false, wildColors: [], canSelectTarget: false, eligibleTargetIds: [], canSelectPromptSource: false, canSubmitManualPrompt: false, canCommitPrompt: false, canAnswer: false, canPass: false, canNope: false, nopeCardIds: [], canRewind: false, canFlag: false }, dueAtEpochMs: null, social: null, discardPileCount: 0, resolvedDiscard: [],
   } as GameViewProjection;
   return hydrateWebTemplate(fixture, createPresentationState(), 'lobby', input);
 }

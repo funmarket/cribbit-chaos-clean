@@ -83,7 +83,9 @@ test('Phase 8 keeps Web and Telegram on separate presentation renderers', async 
   assert.equal(webUpdate.includes('mountGameTable('), false);
   assert.equal(webUpdate.includes('root.innerHTML ='), false);
 
-  assert.ok(telegramRenderer.includes("mountGameTable(target, state.projection, { onDraw: drawCard, onPlay: playCard }, 'telegram')"));
+  assert.ok(telegramRenderer.includes('mountGameTable(target, state.projection, {'));
+  assert.ok(telegramRenderer.includes('onDraw: drawCard'));
+  assert.ok(telegramRenderer.includes('onPlay: playCard'));
   assert.ok(telegramRenderer.includes('root.innerHTML ='));
   assert.equal(telegramRenderer.includes('updateWebPresentation('), false);
 });

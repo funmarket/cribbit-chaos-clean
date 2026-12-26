@@ -3,6 +3,7 @@ import type {
   AuthenticatedUser,
   DrawCardCommandPayload,
   ExecuteGameCommandResponse,
+  GameCommandPayload,
   GameViewProjection,
   JoinSessionRequest,
   LoginMethodsView,
@@ -53,6 +54,7 @@ export interface CribbitApiClient {
   drawCard(sessionId: string, expectedRevision: number, commandId?: string): Promise<ExecuteGameCommandResponse>;
   playCard(sessionId: string, expectedRevision: number, cardInstanceId: string, commandId?: string): Promise<ExecuteGameCommandResponse>;
   selectWildColor(sessionId: string, expectedRevision: number, color: SelectWildColorCommandPayload['color'], commandId?: string): Promise<ExecuteGameCommandResponse>;
+  executeCommand(sessionId: string, expectedRevision: number, command: GameCommandPayload, commandId?: string): Promise<ExecuteGameCommandResponse>;
 }
 
 function joinUrl(baseUrl: string, path: string): string {
@@ -83,7 +85,7 @@ export function createCribbitApiClient(options: CribbitApiClientOptions = {}): C
     return decodeJson<T>(response);
   };
 
-  async function command(sessionId: string, body: { readonly commandId?: string; readonly expectedRevision: number; readonly command: DrawCardCommandPayload | PlayCardCommandPayload | SelectWildColorCommandPayload }): Promise<ExecuteGameCommandResponse> {
+  async function command(sessionId: string, body: { readonly commandId?: string; readonly expectedRevision: number; readonly command: GameCommandPayload }): Promise<ExecuteGameCommandResponse> {
     return request<ExecuteGameCommandResponse>(`/sessions/${encodeURIComponent(sessionId)}/commands`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
@@ -178,6 +180,14 @@ export function createCribbitApiClient(options: CribbitApiClientOptions = {}): C
         ...(commandId ? { commandId } : {}),
         expectedRevision,
         command: { kind: 'SELECT_WILD_COLOR', color }
+      });
+    },
+
+    executeCommand(sessionId, expectedRevision, commandPayload, commandId) {
+      return command(sessionId, {
+        ...(commandId ? { commandId } : {}),
+        expectedRevision,
+        command: commandPayload
       });
     }
   };

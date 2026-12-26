@@ -490,6 +490,8 @@ export function projectGameView(state: CanonicalGameState, playerId: PlayerId): 
     },
     drawPileCount: state.zones.drawPile.length,
     discardCard: state.zones.discardPile.at(-1) ? cardToView(state.zones.discardPile.at(-1) as string) : null,
+    discardPileCount: state.zones.discardPile.length,
+    resolvedDiscard: state.zones.discardPile.map(cardToView),
     activeColor: turn?.activeColor ?? null,
     direction: turn?.direction ?? 'clockwise',
     currentTurnPlayerId: turn?.currentPlayerId ?? null,

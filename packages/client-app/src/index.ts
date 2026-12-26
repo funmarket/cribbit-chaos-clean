@@ -176,6 +176,17 @@ export function bootstrap(root: HTMLElement, platform: PlatformAdapter, options:
     });
   };
 
+  const executeProjectedCommand = (command: { readonly kind: string; readonly [key: string]: unknown }): void => {
+    const player = state.player;
+    const projection = state.projection;
+    if (!player || !projection) return;
+    void withBusy(async () => {
+      const result = await api.executeCommand(player.sessionId, projection.revision, command);
+      if (!result.ok) throw new Error(result.reason ?? result.code);
+      setState({ projection: result.projection });
+    });
+  };
+
   const selectWildColor = (color: 'lime' | 'orange' | 'cyan' | 'purple'): void => {
     const player = state.player;
     const projection = state.projection;
@@ -255,6 +266,49 @@ export function bootstrap(root: HTMLElement, platform: PlatformAdapter, options:
           event.preventDefault();
           selectWildColor(color);
         }
+      }
+      if (action === 'select-social-target') {
+        const targetPlayerId = target.closest<HTMLElement>('[data-target-player-id]')?.dataset.targetPlayerId;
+        const family = state.projection?.social?.family;
+        if (targetPlayerId && family) {
+          event.preventDefault();
+          executeProjectedCommand({ kind: family === 'dare' ? 'SELECT_DARE_TARGET' : 'SELECT_TRUTH_TARGET', targetPlayerId });
+        }
+      }
+      if (action === 'select-prompt-source') {
+        const source = target.closest<HTMLElement>('[data-prompt-source]')?.dataset.promptSource;
+        const family = state.projection?.social?.family;
+        if ((source === 'manual' || source === 'roulette') && family) {
+          event.preventDefault();
+          executeProjectedCommand({ kind: family === 'dare' ? 'SELECT_DARE_PROMPT_SOURCE' : 'SELECT_TRUTH_PROMPT_SOURCE', source });
+        }
+      }
+      if (action === 'commit-social-prompt') {
+        event.preventDefault();
+        executeProjectedCommand({ kind: 'COMMIT_SOCIAL_PROMPT' });
+      }
+      if (action === 'safety-pass' && state.projection?.availableActions.canPass) {
+        event.preventDefault();
+        executeProjectedCommand({ kind: state.projection.social?.family === 'dare' ? 'PASS_DARE' : 'PASS_TRUTH' });
+      }
+      if (action === 'safety-rewind' && state.projection?.availableActions.canRewind) {
+        event.preventDefault();
+        executeProjectedCommand({ kind: 'REWIND_PROMPT' });
+      }
+      if (action === 'use-nope' && state.projection?.availableActions.canNope) {
+        const cardInstanceId = state.projection.availableActions.nopeCardIds[0];
+        if (cardInstanceId) {
+          event.preventDefault();
+          executeProjectedCommand({ kind: 'PLAY_NOPE', cardInstanceId });
+        }
+      }
+      if (action === 'safety-flag' && state.projection?.availableActions.canFlag) {
+        event.preventDefault();
+        executeProjectedCommand({ kind: 'FLAG_PROMPT' });
+      }
+      if (action === 'answer-live' && state.projection?.availableActions.canAnswer) {
+        event.preventDefault();
+        executeProjectedCommand({ kind: state.projection.social?.family === 'dare' ? 'MARK_DARE_COMPLETED_LIVE' : 'MARK_TRUTH_ANSWERED_LIVE' });
       }
     };
 
@@ -361,7 +415,22 @@ export function bootstrap(root: HTMLElement, platform: PlatformAdapter, options:
     root.innerHTML = '<div data-game-table-root></div>';
     const target = root.querySelector<HTMLElement>('[data-game-table-root]');
     if (!target) throw new Error('Game table mount missing');
-    table = mountGameTable(target, state.projection, { onDraw: drawCard, onPlay: playCard, onSelectWildColor: selectWildColor }, 'telegram');
+    table = mountGameTable(target, state.projection, {
+      onDraw: drawCard,
+      onPlay: playCard,
+      onSelectWildColor: selectWildColor,
+      onProjectedAction: (action, dataset) => {
+        const family = state.projection?.social?.family;
+        if (action === 'select-social-target' && dataset.targetPlayerId && family) {
+          executeProjectedCommand({ kind: family === 'dare' ? 'SELECT_DARE_TARGET' : 'SELECT_TRUTH_TARGET', targetPlayerId: dataset.targetPlayerId });
+        }
+        if (action === 'select-prompt-source' && (dataset.promptSource === 'manual' || dataset.promptSource === 'roulette') && family) {
+          executeProjectedCommand({ kind: family === 'dare' ? 'SELECT_DARE_PROMPT_SOURCE' : 'SELECT_TRUTH_PROMPT_SOURCE', source: dataset.promptSource });
+        }
+        if (action === 'commit-social-prompt') executeProjectedCommand({ kind: 'COMMIT_SOCIAL_PROMPT' });
+        if (action === 'answer-live' && family) executeProjectedCommand({ kind: family === 'dare' ? 'MARK_DARE_COMPLETED_LIVE' : 'MARK_TRUTH_ANSWERED_LIVE' });
+      }
+    }, 'telegram');
     unmountTelegramPresentation = mountTelegramTopMenuController(target, {
       inGame: true,
       connected: false,

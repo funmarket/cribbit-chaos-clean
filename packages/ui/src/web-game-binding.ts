@@ -130,6 +130,23 @@ export function updateWebPresentation(root: HTMLElement, state: WebPresentationB
   setText(root, '#drawPileCount', `${projection.drawPileCount} left`);
   setText(root, '#handCount', `${projection.currentPlayer.hand.length} cards`);
   setHtml(root, '#handScroll', handMarkup(projection));
+  if (projection.availableActions.canSelectTarget) {
+    setHtml(
+      root,
+      '#activeChallengeCopy',
+      projection.availableActions.eligibleTargetIds
+        .map((playerId) => `<button class="button" type="button" data-action="select-social-target" data-target-player-id="${escapeHtml(playerId)}">${escapeHtml(playerId)}</button>`)
+        .join(''),
+    );
+  } else if (projection.availableActions.canSelectPromptSource) {
+    setHtml(root, '#activeChallengeCopy', '<button class="button" type="button" data-action="select-prompt-source" data-prompt-source="roulette">Roulette</button><button class="button" type="button" data-action="select-prompt-source" data-prompt-source="manual">Manual</button>');
+  } else if (projection.availableActions.canCommitPrompt) {
+    setHtml(root, '#activeChallengeCopy', `${escapeHtml(projection.social?.privatePrompt ?? '')}<button class="button" type="button" data-action="commit-social-prompt">Reveal prompt</button>`);
+  } else if (projection.availableActions.canAnswer) {
+    setHtml(root, '#activeChallengeCopy', `${escapeHtml(projection.social?.publicPrompt ?? '')}<button class="button" type="button" data-action="answer-live">Answered live</button>`);
+  } else if (projection.social?.publicPrompt) {
+    setText(root, '#activeChallengeCopy', projection.social.publicPrompt);
+  }
   if (projection.availableActions.canSelectWildColor) {
     setHtml(
       root,

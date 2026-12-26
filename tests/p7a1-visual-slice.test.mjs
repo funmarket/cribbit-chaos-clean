@@ -285,7 +285,9 @@ test('Start simulated game uses the clean server API and the normal command hand
   assert.match(clientSource, /action === 'demo-game'[\s\S]*startSimulation\(\)/);
   assert.match(clientSource, /action === 'start-game'[\s\S]*startGame\(\)/);
   assert.doesNotMatch(clientSource, /simulationProjection|createFixturePreview\(\)\.projection/);
-  assert.match(clientSource, /mountGameTable\(target, state\.projection, \{ onDraw: drawCard, onPlay: playCard \}, 'telegram'\)/);
+  assert.match(clientSource, /mountGameTable\(target, state\.projection, \{/);
+  assert.match(clientSource, /onDraw: drawCard/);
+  assert.match(clientSource, /onPlay: playCard/);
   assert.match(clientSource, /updateWebPresentation\(root,/);
   assert.match(clientSource, /const openWebGameView = \(\): void/);
   assert.match(clientSource, /root\.querySelector<HTMLElement>\('\[data-nav="game"\]'\)\?\.click\(\)/);
