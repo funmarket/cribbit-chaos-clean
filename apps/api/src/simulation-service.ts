@@ -6,6 +6,7 @@ import {
   runEngineTransition,
   type CanonicalGameState
 } from '@cribbit/game-engine';
+import { selectRoulettePrompt } from '@cribbit/prompts/server';
 
 import type { CommandTransactionPort } from './ports.ts';
 
@@ -16,6 +17,25 @@ function fingerprint(command: GameCommandPayload): string {
 function botCommand(state: CanonicalGameState, actorPlayerId: string): GameCommandPayload {
   if (state.pendingWild?.actorPlayerId === actorPlayerId) {
     return { kind: 'SELECT_WILD_COLOR', color: 'lime' };
+  }
+  const social = state.pendingSocial;
+  if (social) {
+    if (social.stage === 'select-target' && social.actorPlayerId === actorPlayerId) {
+      const targetPlayerId = state.players.map((player) => player.playerId).find((playerId) => playerId !== actorPlayerId);
+      return { kind: social.family === 'truth' ? 'SELECT_TRUTH_TARGET' : 'SELECT_DARE_TARGET', targetPlayerId: targetPlayerId ?? actorPlayerId };
+    }
+    if (social.stage === 'select-source' && social.actorPlayerId === actorPlayerId) {
+      return { kind: social.family === 'truth' ? 'SELECT_TRUTH_PROMPT_SOURCE' : 'SELECT_DARE_PROMPT_SOURCE', source: 'roulette' };
+    }
+    if (social.stage === 'manual-prompt' && social.actorPlayerId === actorPlayerId) {
+      return { kind: social.family === 'truth' ? 'SUBMIT_TRUTH_MANUAL_PROMPT' : 'SUBMIT_DARE_MANUAL_PROMPT', text: 'Please answer this table prompt now.' };
+    }
+    if (social.stage === 'prompt-preview' && social.actorPlayerId === actorPlayerId) {
+      return { kind: 'COMMIT_SOCIAL_PROMPT' };
+    }
+    if (social.stage === 'respond' && social.targetPlayerId === actorPlayerId) {
+      return social.family === 'truth' ? { kind: 'MARK_TRUTH_ANSWERED_LIVE' } : { kind: 'MARK_DARE_COMPLETED_LIVE' };
+    }
   }
   const hand = state.zones.hands[actorPlayerId] ?? [];
   const playable = hand.find((cardInstanceId) =>
@@ -39,14 +59,21 @@ export async function advanceSimulationBots(input: {
       state.lifecycle?.phase === 'active' &&
       (
         (state.pendingWild && state.pendingWild.actorPlayerId !== input.humanPlayerId) ||
+        (state.pendingSocial && (state.pendingSocial.stage === 'respond' ? state.pendingSocial.targetPlayerId : state.pendingSocial.actorPlayerId) !== input.humanPlayerId) ||
         (state.turn?.currentPlayerId && state.turn.currentPlayerId !== input.humanPlayerId && state.rootFlow === null)
       )
     ) {
       if (actionCount >= 32) throw new Error('SIMULATION_BOT_ADVANCE_LIMIT');
-      const actorPlayerId = state.pendingWild?.actorPlayerId ?? state.turn?.currentPlayerId;
-      if (!actorPlayerId) break;
+      const actorPlayerId = state.pendingSocial
+        ? (state.pendingSocial.stage === 'respond' ? state.pendingSocial.targetPlayerId : state.pendingSocial.actorPlayerId)
+        : (state.pendingWild?.actorPlayerId ?? state.turn?.currentPlayerId);
+      if (!actorPlayerId || actorPlayerId === input.humanPlayerId) break;
       const command = botCommand(state, actorPlayerId);
-      const resolved = resolvePlayableEngineCommand({ actorPlayerId, command });
+      const family = state.pendingSocial?.family ?? null;
+      const roulettePrompt = family && (command.kind === 'SELECT_TRUTH_PROMPT_SOURCE' || command.kind === 'SELECT_DARE_PROMPT_SOURCE' || command.kind === 'REWIND_PROMPT')
+        ? selectRoulettePrompt({ family, playerCount: state.players.length, entropy: state.revision + 1 })
+        : null;
+      const resolved = resolvePlayableEngineCommand({ actorPlayerId, command, roulettePrompt });
       const transition = runEngineTransition({
         state,
         command,

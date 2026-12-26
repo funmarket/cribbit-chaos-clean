@@ -72,8 +72,8 @@ test('ENG-002 blocks direct Special stacking after a preceding Special', () => {
 });
 
 test('ENG-002 rejects an unimplemented Special family without mutating discard, flow, or turn state', () => {
-  const state = activeState({ zones: { drawPile: ['number_cyan_5_01'], discardPile: ['number_lime_1_01'], hands: { p1: ['truth_01'], p2: [] } } });
-  const command = { kind: 'PLAY_CARD', cardInstanceId: 'truth_01' };
+  const state = activeState({ zones: { drawPile: ['number_cyan_5_01'], discardPile: ['number_lime_1_01'], hands: { p1: ['paranoia_01'], p2: [] } } });
+  const command = { kind: 'PLAY_CARD', cardInstanceId: 'paranoia_01' };
   const transition = runEngineTransition({
     state,
     command,
@@ -81,7 +81,7 @@ test('ENG-002 rejects an unimplemented Special family without mutating discard, 
   });
   assert.equal(transition.status, 'rejected');
   assert.equal(transition.reason, 'SPECIAL_FAMILY_NOT_IMPLEMENTED');
-  assert.deepEqual(transition.state.zones.hands.p1, ['truth_01']);
+  assert.deepEqual(transition.state.zones.hands.p1, ['paranoia_01']);
   assert.deepEqual(transition.state.zones.discardPile, ['number_lime_1_01']);
   assert.equal(transition.state.rootFlow, null);
   assert.equal(transition.state.turn?.currentPlayerId, 'p1');

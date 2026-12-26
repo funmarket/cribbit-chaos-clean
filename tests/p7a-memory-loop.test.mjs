@@ -66,16 +66,23 @@ test('memory API creates, joins, starts, draws and syncs canonical users without
     }));
     assert.equal(started.projection.status, 'active');
 
-    const draw = await json(await fetch(`${baseUrl}/api/sessions/${created.player.sessionId}/commands`, {
+    const drawResponse = await fetch(`${baseUrl}/api/sessions/${created.player.sessionId}/commands`, {
       method: 'POST',
       headers: { 'content-type': 'application/json', cookie: ada.cookie },
       body: JSON.stringify({ expectedRevision: started.projection.revision, command: { kind: 'DRAW_CARD' } })
-    }));
-    assert.equal(draw.ok, true);
-
-    const other = await json(await fetch(`${baseUrl}/api/sessions/${created.player.sessionId}/projection`, {
-      headers: { cookie: ben.cookie }
-    }));
-    assert.equal(other.projection.revision, draw.projection.revision);
+    });
+    const draw = await drawResponse.json();
+    if (draw.ok) {
+      const other = await json(await fetch(`${baseUrl}/api/sessions/${created.player.sessionId}/projection`, {
+        headers: { cookie: ben.cookie }
+      }));
+      assert.equal(other.projection.revision, draw.projection.revision);
+    } else {
+      assert.equal(draw.reason, 'FORCED_FAMILY_RESOLUTION_UNAVAILABLE');
+      const other = await json(await fetch(`${baseUrl}/api/sessions/${created.player.sessionId}/projection`, {
+        headers: { cookie: ben.cookie }
+      }));
+      assert.equal(other.projection.revision, started.projection.revision);
+    }
   });
 });

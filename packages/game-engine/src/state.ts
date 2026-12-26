@@ -116,4 +116,38 @@ export interface CanonicalGameState {
   readonly turn?: CanonicalTurnState | null;
   readonly forcedQueue?: readonly CanonicalForcedQueueItem[];
   readonly pendingWild?: { readonly actorPlayerId: PlayerId; readonly cardInstanceId: CardInstanceId } | null;
+  readonly pendingSocial?: {
+    readonly family: 'truth' | 'dare';
+    readonly actorPlayerId: PlayerId;
+    readonly targetPlayerId: PlayerId | null;
+    readonly cardInstanceId: CardInstanceId;
+    readonly entry: 'play' | 'forced-draw';
+    readonly stage: 'select-target' | 'select-source' | 'manual-prompt' | 'prompt-preview' | 'respond';
+    readonly prompt: {
+      readonly promptId: string;
+      readonly family: 'truth' | 'dare';
+      readonly text: string;
+      readonly source: 'original' | 'manual' | 'roulette';
+      readonly authorPlayerId: string | null;
+    } | null;
+    readonly promptPublic: boolean;
+    readonly publicResult: 'answered' | 'completed' | 'passed' | 'noped' | null;
+  } | null;
+  readonly rewindUsedPlayerIds?: readonly PlayerId[];
+  readonly sealedAnswers?: readonly {
+    readonly family: 'truth' | 'dare';
+    readonly playerId: PlayerId;
+    readonly mode: 'type' | 'answered-live' | 'speak';
+    readonly text: string | null;
+  }[];
+  readonly moderationFlags?: readonly {
+    readonly promptId: string;
+    readonly reporterPlayerId: PlayerId;
+  }[];
+  readonly lastSocialResult?: {
+    readonly family: 'truth' | 'dare';
+    readonly actorPlayerId: PlayerId;
+    readonly targetPlayerId: PlayerId | null;
+    readonly publicResult: 'answered' | 'completed' | 'passed' | 'noped' | null;
+  } | null;
 }

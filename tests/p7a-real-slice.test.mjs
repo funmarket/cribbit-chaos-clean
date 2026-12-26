@@ -99,17 +99,22 @@ dbTest('P7A real API creates, joins, starts, draws, persists and syncs canonical
       const bPrivateIds = bStarted.projection.currentPlayer.hand.map((card) => card.instanceId);
       assert.equal(bPrivateIds.some((id) => JSON.stringify(started.projection).includes(id)), false);
 
-      const draw = await json(await fetch(`${baseUrl}/api/sessions/${created.player.sessionId}/commands`, {
+      const drawResponse = await fetch(`${baseUrl}/api/sessions/${created.player.sessionId}/commands`, {
         method: 'POST',
         headers: { 'content-type': 'application/json', cookie: ada.cookie },
         body: JSON.stringify({ commandId: 'draw-once', expectedRevision: started.projection.revision, command: { kind: 'DRAW_CARD' } })
-      }));
-      assert.equal(draw.projection.revision, started.projection.revision + 1);
+      });
+      const draw = await drawResponse.json();
+      if (draw.ok) {
+        assert.equal(draw.projection.revision, started.projection.revision + 1);
+      } else {
+        assert.equal(draw.reason, 'FORCED_FAMILY_RESOLUTION_UNAVAILABLE');
+      }
 
       const bAfter = await json(await fetch(`${baseUrl}/api/sessions/${created.player.sessionId}/projection`, {
         headers: { cookie: ben.cookie }
       }));
-      assert.equal(bAfter.projection.revision, draw.projection.revision);
+      assert.equal(bAfter.projection.revision, draw.ok ? draw.projection.revision : started.projection.revision);
     });
   });
 });

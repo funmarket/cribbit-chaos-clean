@@ -12,7 +12,83 @@ export interface SelectWildColorCommandPayload {
   readonly color: 'lime' | 'orange' | 'cyan' | 'purple';
 }
 
-export type KnownGameCommandPayload = DrawCardCommandPayload | PlayCardCommandPayload | SelectWildColorCommandPayload;
+export interface SelectSocialTargetCommandPayload {
+  readonly kind: 'SELECT_TRUTH_TARGET' | 'SELECT_DARE_TARGET';
+  readonly targetPlayerId: string;
+}
+
+export interface SelectSocialPromptSourceCommandPayload {
+  readonly kind: 'SELECT_TRUTH_PROMPT_SOURCE' | 'SELECT_DARE_PROMPT_SOURCE';
+  readonly source: 'manual' | 'roulette';
+}
+
+export interface SubmitSocialManualPromptCommandPayload {
+  readonly kind: 'SUBMIT_TRUTH_MANUAL_PROMPT' | 'SUBMIT_DARE_MANUAL_PROMPT';
+  readonly text: string;
+}
+
+export interface CommitSocialPromptCommandPayload {
+  readonly kind: 'COMMIT_SOCIAL_PROMPT';
+}
+
+export interface SubmitTruthAnswerCommandPayload {
+  readonly kind: 'SUBMIT_TRUTH_ANSWER';
+  readonly mode: 'type' | 'speak';
+  readonly text: string;
+}
+
+export interface MarkTruthAnsweredLiveCommandPayload {
+  readonly kind: 'MARK_TRUTH_ANSWERED_LIVE';
+}
+
+export interface PassTruthCommandPayload {
+  readonly kind: 'PASS_TRUTH';
+}
+
+export interface SubmitDareResponseCommandPayload {
+  readonly kind: 'SUBMIT_DARE_RESPONSE';
+  readonly mode: 'type' | 'speak';
+  readonly text: string;
+}
+
+export interface MarkDareCompletedLiveCommandPayload {
+  readonly kind: 'MARK_DARE_COMPLETED_LIVE';
+}
+
+export interface PassDareCommandPayload {
+  readonly kind: 'PASS_DARE';
+}
+
+export interface PlayNopeCommandPayload {
+  readonly kind: 'PLAY_NOPE';
+  readonly cardInstanceId: string;
+}
+
+export interface RewindPromptCommandPayload {
+  readonly kind: 'REWIND_PROMPT';
+}
+
+export interface FlagPromptCommandPayload {
+  readonly kind: 'FLAG_PROMPT';
+}
+
+export type KnownGameCommandPayload =
+  | DrawCardCommandPayload
+  | PlayCardCommandPayload
+  | SelectWildColorCommandPayload
+  | SelectSocialTargetCommandPayload
+  | SelectSocialPromptSourceCommandPayload
+  | SubmitSocialManualPromptCommandPayload
+  | CommitSocialPromptCommandPayload
+  | SubmitTruthAnswerCommandPayload
+  | MarkTruthAnsweredLiveCommandPayload
+  | PassTruthCommandPayload
+  | SubmitDareResponseCommandPayload
+  | MarkDareCompletedLiveCommandPayload
+  | PassDareCommandPayload
+  | PlayNopeCommandPayload
+  | RewindPromptCommandPayload
+  | FlagPromptCommandPayload;
 
 export interface UnknownGameCommandPayload {
   readonly kind: string;

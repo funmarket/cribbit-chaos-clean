@@ -3,6 +3,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import { Pool } from 'pg';
 import type { GameCommandPayload } from '@cribbit/contracts';
 import { canonicalDeckInstanceIds, resolvePlayableEngineCommand } from '@cribbit/game-engine';
+import { selectRoulettePrompt } from '@cribbit/prompts/server';
 import { createIdentityStore, createPostgresCommandTransactionPort, createPostgresSessionStore, type IdentityStore } from '@cribbit/database';
 import { createGameCommandService } from './command-service.ts';
 import { createMemoryIdentityStore } from './memory-identity-store.ts';
@@ -354,7 +355,22 @@ export function createNodeApiHandler({
               : null;
           } },
           transactions: transactions(),
-          resolver: { async resolve(input) { return resolvePlayableEngineCommand({ actorPlayerId: input.actorPlayerId, command: input.command }); } }
+          resolver: { async resolve(input) {
+            const family = input.state.pendingSocial?.family
+              ?? (input.command.kind.includes('DARE') ? 'dare' : input.command.kind.includes('TRUTH') ? 'truth' : null);
+            const needsRoulette = input.command.kind === 'SELECT_TRUTH_PROMPT_SOURCE'
+              || input.command.kind === 'SELECT_DARE_PROMPT_SOURCE'
+              || input.command.kind === 'REWIND_PROMPT';
+            const roulettePrompt = needsRoulette && family
+              ? selectRoulettePrompt({
+                  family,
+                  playerCount: input.state.players.length,
+                  entropy: input.state.revision + input.actorPlayerId.length + (input.state.pendingSocial?.cardInstanceId.length ?? 0),
+                  excludePromptId: input.command.kind === 'REWIND_PROMPT' ? input.state.pendingSocial?.prompt?.promptId ?? null : null
+                })
+              : null;
+            return resolvePlayableEngineCommand({ actorPlayerId: input.actorPlayerId, command: input.command, roulettePrompt });
+          } }
         });
         const result = await service.execute({
           authInput: { userId: context.userId },

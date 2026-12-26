@@ -33,6 +33,21 @@ import {
   WILD_COLORS
 } from './families/simple-effects.ts';
 import { acquirePhysicalDraws, isCompleteForcedFamily, isForcedOnDrawFamily } from './acquisition.ts';
+import {
+  beginSocialFlow,
+  commitSocialPrompt,
+  completeSocialResponse,
+  flagSocialPrompt,
+  passSocialChallenge,
+  playNopeOnSocial,
+  rewindSocialPrompt,
+  selectSocialSource,
+  selectSocialTarget,
+  startNextForcedSocial,
+  submitManualSocialPrompt,
+  type SocialAuthoritativeInputs
+} from './flows/social.ts';
+import type { EstablishedPrompt } from '@cribbit/prompts/server';
 
 const OPENING_HAND_SIZE = 7;
 const DEFAULT_MODE_LABEL = 'Clean Web Slice';
@@ -210,7 +225,7 @@ export function isCanonicalHandPlayEligible(state: CanonicalGameState, playerId:
   }
   return card.color === state.turn?.activeColor || card.value === topDiscard.value;
 }
-const EXECUTABLE_PLAY_FAMILIES = new Set(['number', 'skip', 'reverse', 'wild']);
+const EXECUTABLE_PLAY_FAMILIES = new Set(['number', 'skip', 'reverse', 'wild', 'truth', 'dare']);
 
 export function isExecutableCardPlay(state: CanonicalGameState, playerId: PlayerId, cardInstanceId: CardInstanceId): boolean {
   const family = cardsById.get(cardInstanceId)?.family;
@@ -239,7 +254,7 @@ function drawCardDefinition(): EngineTransitionDefinition<DrawCardCommandPayload
       if (acquired.result.forcedCardIds.length > 0) {
         return {
           status: 'accepted',
-          state: acquired.result.state,
+          state: startNextForcedSocial(acquired.result.state),
           effects: [{ kind: 'FORCED_CARD_DRAWN', playerId: actorPlayerId, cardInstanceId: drawnCard }]
         };
       }
@@ -285,6 +300,19 @@ function playCardDefinition(): EngineTransitionDefinition<PlayCardCommandPayload
           effects: [{ kind: 'CARD_PLAYED', playerId: actorPlayerId, cardInstanceId: command.cardInstanceId }]
         };
       }
+      if (card.family === 'truth' || card.family === 'dare') {
+        return {
+          status: 'accepted',
+          state: beginSocialFlow({
+            state,
+            family: card.family,
+            actorPlayerId,
+            cardInstanceId: command.cardInstanceId,
+            entry: 'play'
+          }),
+          effects: [{ kind: 'CARD_PLAYED', playerId: actorPlayerId, cardInstanceId: command.cardInstanceId }]
+        };
+      }
       const nextHand = handFor(state, actorPlayerId).filter((cardId) => cardId !== command.cardInstanceId);
       const nextBase: CanonicalGameState = {
         ...state,
@@ -325,6 +353,49 @@ function selectWildColorDefinition(): EngineTransitionDefinition<SelectWildColor
   };
 }
 
+function socialDefinition(): EngineTransitionDefinition<GameCommandPayload, SocialAuthoritativeInputs, EngineEffect> {
+  return {
+    ruleRefs: ['RULE-TRUTH', 'RULE-DARE', 'RULE-PROMPTS', 'RULE-PASS', 'RULE-NOPE', 'RULE-REWIND', 'RULE-FLAG', 'RULE-ANSWER-PRIVACY', 'RULE-CONTINUATION'],
+    cardConservation: 'preserve',
+    apply({ state, command, authoritativeInputs }) {
+      const actorPlayerId = authoritativeInputs.actorPlayerId;
+      const family = command.kind.includes('DARE') ? 'dare' : 'truth';
+      let applied: { status: 'accepted'; state: CanonicalGameState } | { status: 'rejected'; reason: string };
+      if (command.kind === 'SELECT_TRUTH_TARGET' || command.kind === 'SELECT_DARE_TARGET') {
+        applied = selectSocialTarget(state, family, actorPlayerId, String(command.targetPlayerId ?? ''));
+      } else if (command.kind === 'SELECT_TRUTH_PROMPT_SOURCE' || command.kind === 'SELECT_DARE_PROMPT_SOURCE') {
+        applied = selectSocialSource(state, family, actorPlayerId, command.source === 'manual' ? 'manual' : 'roulette', authoritativeInputs.roulettePrompt);
+      } else if (command.kind === 'SUBMIT_TRUTH_MANUAL_PROMPT' || command.kind === 'SUBMIT_DARE_MANUAL_PROMPT') {
+        applied = submitManualSocialPrompt(state, family, actorPlayerId, command.text);
+      } else if (command.kind === 'COMMIT_SOCIAL_PROMPT') {
+        applied = commitSocialPrompt(state, actorPlayerId);
+      } else if (command.kind === 'SUBMIT_TRUTH_ANSWER') {
+        applied = completeSocialResponse(state, 'truth', actorPlayerId, command.mode === 'speak' ? 'speak' : 'type', command.text);
+      } else if (command.kind === 'MARK_TRUTH_ANSWERED_LIVE') {
+        applied = completeSocialResponse(state, 'truth', actorPlayerId, 'answered-live');
+      } else if (command.kind === 'PASS_TRUTH') {
+        applied = passSocialChallenge(state, 'truth', actorPlayerId);
+      } else if (command.kind === 'SUBMIT_DARE_RESPONSE') {
+        applied = completeSocialResponse(state, 'dare', actorPlayerId, command.mode === 'speak' ? 'speak' : 'type', command.text);
+      } else if (command.kind === 'MARK_DARE_COMPLETED_LIVE') {
+        applied = completeSocialResponse(state, 'dare', actorPlayerId, 'answered-live');
+      } else if (command.kind === 'PASS_DARE') {
+        applied = passSocialChallenge(state, 'dare', actorPlayerId);
+      } else if (command.kind === 'PLAY_NOPE') {
+        applied = playNopeOnSocial(state, actorPlayerId, String(command.cardInstanceId ?? ''));
+      } else if (command.kind === 'REWIND_PROMPT') {
+        applied = rewindSocialPrompt(state, actorPlayerId, authoritativeInputs.roulettePrompt);
+      } else if (command.kind === 'FLAG_PROMPT') {
+        applied = flagSocialPrompt(state, actorPlayerId);
+      } else {
+        return { status: 'rejected', reason: 'UNSUPPORTED_COMMAND_FOR_P7A_SLICE' };
+      }
+      if (applied.status === 'rejected') return applied;
+      return { status: 'accepted', state: applied.state, effects: [{ kind: command.kind, playerId: actorPlayerId }] };
+    }
+  };
+}
+
 function unsupportedDefinition(): EngineTransitionDefinition<GameCommandPayload, { readonly actorPlayerId: PlayerId }, EngineEffect> {
   return {
     ruleRefs: ['RULE-PROVENANCE'],
@@ -335,18 +406,39 @@ function unsupportedDefinition(): EngineTransitionDefinition<GameCommandPayload,
   };
 }
 
+const SOCIAL_COMMANDS = new Set([
+  'SELECT_TRUTH_TARGET',
+  'SELECT_DARE_TARGET',
+  'SELECT_TRUTH_PROMPT_SOURCE',
+  'SELECT_DARE_PROMPT_SOURCE',
+  'SUBMIT_TRUTH_MANUAL_PROMPT',
+  'SUBMIT_DARE_MANUAL_PROMPT',
+  'COMMIT_SOCIAL_PROMPT',
+  'SUBMIT_TRUTH_ANSWER',
+  'MARK_TRUTH_ANSWERED_LIVE',
+  'PASS_TRUTH',
+  'SUBMIT_DARE_RESPONSE',
+  'MARK_DARE_COMPLETED_LIVE',
+  'PASS_DARE',
+  'PLAY_NOPE',
+  'REWIND_PROMPT',
+  'FLAG_PROMPT'
+]);
+
 export function resolvePlayableEngineCommand(input: {
   readonly actorPlayerId: PlayerId;
   readonly command: GameCommandPayload;
+  readonly roulettePrompt?: EstablishedPrompt | null;
 }): {
-  readonly authoritativeInputs: { readonly actorPlayerId: PlayerId };
-  readonly definition: EngineTransitionDefinition<GameCommandPayload, { readonly actorPlayerId: PlayerId }, EngineEffect>;
+  readonly authoritativeInputs: SocialAuthoritativeInputs;
+  readonly definition: EngineTransitionDefinition<GameCommandPayload, SocialAuthoritativeInputs, EngineEffect>;
 } {
-  const authoritativeInputs = { actorPlayerId: input.actorPlayerId };
-  if (input.command.kind === 'DRAW_CARD') return { authoritativeInputs, definition: drawCardDefinition() as EngineTransitionDefinition<GameCommandPayload, { readonly actorPlayerId: PlayerId }, EngineEffect> };
-  if (input.command.kind === 'PLAY_CARD') return { authoritativeInputs, definition: playCardDefinition() as EngineTransitionDefinition<GameCommandPayload, { readonly actorPlayerId: PlayerId }, EngineEffect> };
-  if (input.command.kind === 'SELECT_WILD_COLOR') return { authoritativeInputs, definition: selectWildColorDefinition() as EngineTransitionDefinition<GameCommandPayload, { readonly actorPlayerId: PlayerId }, EngineEffect> };
-  return { authoritativeInputs, definition: unsupportedDefinition() };
+  const authoritativeInputs = { actorPlayerId: input.actorPlayerId, roulettePrompt: input.roulettePrompt ?? null };
+  if (input.command.kind === 'DRAW_CARD') return { authoritativeInputs, definition: drawCardDefinition() as EngineTransitionDefinition<GameCommandPayload, SocialAuthoritativeInputs, EngineEffect> };
+  if (input.command.kind === 'PLAY_CARD') return { authoritativeInputs, definition: playCardDefinition() as EngineTransitionDefinition<GameCommandPayload, SocialAuthoritativeInputs, EngineEffect> };
+  if (input.command.kind === 'SELECT_WILD_COLOR') return { authoritativeInputs, definition: selectWildColorDefinition() as EngineTransitionDefinition<GameCommandPayload, SocialAuthoritativeInputs, EngineEffect> };
+  if (SOCIAL_COMMANDS.has(input.command.kind)) return { authoritativeInputs, definition: socialDefinition() };
+  return { authoritativeInputs, definition: unsupportedDefinition() as EngineTransitionDefinition<GameCommandPayload, SocialAuthoritativeInputs, EngineEffect> };
 }
 
 export function projectGameView(state: CanonicalGameState, playerId: PlayerId): GameViewProjection {
@@ -360,6 +452,11 @@ export function projectGameView(state: CanonicalGameState, playerId: PlayerId): 
     ? state.players.find((candidate) => candidate.playerId === winnerBoundary.winnerPlayerId) ?? null
     : null;
   const playableCardIds = handFor(state, playerId).filter((cardId) => isExecutableCardPlay(state, playerId, cardId));
+  const social = state.pendingSocial ?? null;
+  const nopeCardIds = handFor(state, playerId).filter((cardId) => cardId.startsWith('nope_'));
+  const eligibleTargetIds = social?.stage === 'select-target' && social.actorPlayerId === playerId
+    ? state.players.map((entry) => entry.playerId).filter((id) => id !== playerId)
+    : [];
   return {
     source: 'server',
     sessionId: state.gameId,
@@ -391,7 +488,7 @@ export function projectGameView(state: CanonicalGameState, playerId: PlayerId): 
     activeColor: turn?.activeColor ?? null,
     direction: turn?.direction ?? 'clockwise',
     currentTurnPlayerId: turn?.currentPlayerId ?? null,
-    activeEffect: state.pendingWild ? 'WILD' : null,
+    activeEffect: state.pendingWild ? 'WILD' : social ? social.family.toUpperCase() : null,
     turnLabel: phase === 'waiting'
       ? 'Waiting for players'
       : winner
@@ -405,8 +502,36 @@ export function projectGameView(state: CanonicalGameState, playerId: PlayerId): 
       canDraw: isActorTurn(state, playerId) && state.zones.drawPile.length > 0,
       playableCardIds,
       canSelectWildColor: state.pendingWild?.actorPlayerId === playerId,
-      wildColors: state.pendingWild?.actorPlayerId === playerId ? [...WILD_COLORS] : []
+      wildColors: state.pendingWild?.actorPlayerId === playerId ? [...WILD_COLORS] : [],
+      canSelectTarget: eligibleTargetIds.length > 0,
+      eligibleTargetIds,
+      canSelectPromptSource: social?.stage === 'select-source' && social.actorPlayerId === playerId,
+      canSubmitManualPrompt: social?.stage === 'manual-prompt' && social.actorPlayerId === playerId,
+      canCommitPrompt: social?.stage === 'prompt-preview' && social.actorPlayerId === playerId,
+      canAnswer: social?.stage === 'respond' && social.targetPlayerId === playerId,
+      canPass: social?.stage === 'respond' && social.targetPlayerId === playerId,
+      canNope: social?.stage === 'respond' && social.targetPlayerId === playerId && nopeCardIds.length > 0,
+      nopeCardIds: social?.stage === 'respond' && social.targetPlayerId === playerId ? nopeCardIds : [],
+      canRewind: social?.stage === 'prompt-preview' && social.actorPlayerId === playerId && social.prompt?.source === 'roulette' && !(state.rewindUsedPlayerIds ?? []).includes(playerId),
+      canFlag: Boolean(social?.prompt) && (social?.actorPlayerId === playerId || social?.targetPlayerId === playerId)
     },
-    dueAtEpochMs: state.deadlines[0]?.dueAtEpochMs ?? null
+    dueAtEpochMs: state.deadlines[0]?.dueAtEpochMs ?? null,
+    social: social ? {
+      family: social.family,
+      actorPlayerId: social.actorPlayerId,
+      targetPlayerId: social.targetPlayerId,
+      stage: social.stage,
+      publicPrompt: social.promptPublic ? social.prompt?.text ?? null : null,
+      privatePrompt: !social.promptPublic && social.prompt && (social.actorPlayerId === playerId) ? social.prompt.text : null,
+      publicResult: social.publicResult
+    } : state.lastSocialResult ? {
+      family: state.lastSocialResult.family,
+      actorPlayerId: state.lastSocialResult.actorPlayerId,
+      targetPlayerId: state.lastSocialResult.targetPlayerId,
+      stage: 'resolved',
+      publicPrompt: null,
+      privatePrompt: null,
+      publicResult: state.lastSocialResult.publicResult
+    } : null
   };
 }

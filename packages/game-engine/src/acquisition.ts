@@ -19,7 +19,8 @@ export const FORCED_ON_DRAW_FAMILIES = new Set([
 ]);
 
 export const COMPLETE_FORCED_FAMILIES = new Set<string>([
-  // Gate 4 adds truth and dare once their full target-first journeys exist.
+  'truth',
+  'dare'
 ]);
 
 export function cardFamily(cardInstanceId: CardInstanceId): string | undefined {

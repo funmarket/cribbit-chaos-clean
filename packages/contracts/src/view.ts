@@ -52,6 +52,26 @@ export interface GameViewProjection {
     readonly playableCardIds: readonly string[];
     readonly canSelectWildColor: boolean;
     readonly wildColors: readonly Exclude<ProjectionCardColor, null>[];
+    readonly canSelectTarget: boolean;
+    readonly eligibleTargetIds: readonly string[];
+    readonly canSelectPromptSource: boolean;
+    readonly canSubmitManualPrompt: boolean;
+    readonly canCommitPrompt: boolean;
+    readonly canAnswer: boolean;
+    readonly canPass: boolean;
+    readonly canNope: boolean;
+    readonly nopeCardIds: readonly string[];
+    readonly canRewind: boolean;
+    readonly canFlag: boolean;
   };
+  readonly social: {
+    readonly family: 'truth' | 'dare';
+    readonly actorPlayerId: string;
+    readonly targetPlayerId: string | null;
+    readonly stage: string;
+    readonly publicPrompt: string | null;
+    readonly privatePrompt: string | null;
+    readonly publicResult: string | null;
+  } | null;
   readonly dueAtEpochMs: number | null;
 }

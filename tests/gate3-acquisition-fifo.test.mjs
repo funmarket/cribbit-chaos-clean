@@ -22,7 +22,7 @@ function activeState(overrides = {}) {
       { playerId: 'p2', seat: 1, displayName: 'Ben' }
     ],
     zones: {
-      drawPile: ['truth_01', 'number_cyan_5_01', 'dare_01'],
+      drawPile: ['paranoia_01', 'number_cyan_5_01', 'dare_01'],
       discardPile: ['number_lime_1_01'],
       hands: { p1: ['number_lime_2_01'], p2: ['number_orange_9_01'] },
       pendingForced: []
@@ -70,8 +70,8 @@ test('RULE-ACQUISITION-005 / incomplete forced families fail closed and do not e
   });
   assert.equal(transition.status, 'rejected');
   assert.equal(transition.reason, 'FORCED_FAMILY_RESOLUTION_UNAVAILABLE');
-  assert.equal(transition.state.zones.hands.p1.includes('truth_01'), false);
-  assert.deepEqual(transition.state.zones.drawPile, ['truth_01', 'number_cyan_5_01', 'dare_01']);
+  assert.equal(transition.state.zones.hands.p1.includes('paranoia_01'), false);
+  assert.deepEqual(transition.state.zones.drawPile, ['paranoia_01', 'number_cyan_5_01', 'dare_01']);
   assert.equal(transition.state.turn.currentPlayerId, 'p1');
 });
 
@@ -79,7 +79,7 @@ test('RULE-ACQUISITION-010 / RULE-ACQUISITION-011 FIFO queues forced cards in dr
   const acquired = acquirePhysicalDraws({
     state: activeState({
       zones: {
-        drawPile: ['truth_01', 'number_cyan_5_01', 'dare_01'],
+        drawPile: ['paranoia_01', 'number_cyan_5_01', 'dare_01'],
         discardPile: ['number_lime_1_01'],
         hands: { p1: ['number_lime_2_01'], p2: [] },
         pendingForced: []
@@ -91,10 +91,10 @@ test('RULE-ACQUISITION-010 / RULE-ACQUISITION-011 FIFO queues forced cards in dr
   });
   assert.equal(acquired.status, 'accepted');
   assert.deepEqual(acquired.result.ordinaryCardIds, ['number_cyan_5_01']);
-  assert.deepEqual(acquired.result.forcedCardIds, ['truth_01', 'dare_01']);
-  assert.deepEqual(acquired.result.state.forcedQueue.map((item) => item.cardInstanceId), ['truth_01', 'dare_01']);
-  assert.deepEqual(acquired.result.state.zones.pendingForced, ['truth_01', 'dare_01']);
-  assert.equal(acquired.result.state.zones.hands.p1.includes('truth_01'), false);
+  assert.deepEqual(acquired.result.forcedCardIds, ['paranoia_01', 'dare_01']);
+  assert.deepEqual(acquired.result.state.forcedQueue.map((item) => item.cardInstanceId), ['paranoia_01', 'dare_01']);
+  assert.deepEqual(acquired.result.state.zones.pendingForced, ['paranoia_01', 'dare_01']);
+  assert.equal(acquired.result.state.zones.hands.p1.includes('paranoia_01'), false);
   assert.equal(acquired.result.state.zones.hands.p1.includes('number_cyan_5_01'), true);
 });
 
