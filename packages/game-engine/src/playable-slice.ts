@@ -32,6 +32,7 @@ import {
   beginWildColorSelection,
   WILD_COLORS
 } from './families/simple-effects.ts';
+import { acquirePhysicalDraws, isCompleteForcedFamily, isForcedOnDrawFamily } from './acquisition.ts';
 
 const OPENING_HAND_SIZE = 7;
 const DEFAULT_MODE_LABEL = 'Clean Web Slice';
@@ -223,15 +224,28 @@ function drawCardDefinition(): EngineTransitionDefinition<DrawCardCommandPayload
     apply({ state, authoritativeInputs }) {
       const actorPlayerId = authoritativeInputs.actorPlayerId;
       if (!isActorTurn(state, actorPlayerId)) return { status: 'rejected', reason: 'NOT_CURRENT_TURN' };
-      const [drawnCard, ...drawPile] = state.zones.drawPile;
-      if (!drawnCard) return { status: 'rejected', reason: 'DRAW_PILE_EMPTY' };
-      const hands = {
-        ...state.zones.hands,
-        [actorPlayerId]: [...handFor(state, actorPlayerId), drawnCard]
-      };
+      const nextCard = state.zones.drawPile[0];
+      if (nextCard && isForcedOnDrawFamily(nextCard) && !isCompleteForcedFamily(nextCard)) {
+        return { status: 'rejected', reason: 'FORCED_FAMILY_RESOLUTION_UNAVAILABLE' };
+      }
+      const acquired = acquirePhysicalDraws({
+        state,
+        playerId: actorPlayerId,
+        count: 1,
+        acquisition: 'voluntary-draw'
+      });
+      if (acquired.status === 'rejected') return acquired;
+      const drawnCard = acquired.result.drawnCardIds[0];
+      if (acquired.result.forcedCardIds.length > 0) {
+        return {
+          status: 'accepted',
+          state: acquired.result.state,
+          effects: [{ kind: 'FORCED_CARD_DRAWN', playerId: actorPlayerId, cardInstanceId: drawnCard }]
+        };
+      }
       return {
         status: 'accepted',
-        state: withAdvancedTurn({ ...state, zones: { ...state.zones, drawPile, hands } }, actorPlayerId),
+        state: withAdvancedTurn(acquired.result.state, actorPlayerId),
         effects: [{ kind: 'CARD_DRAWN', playerId: actorPlayerId, cardInstanceId: drawnCard }]
       };
     }
