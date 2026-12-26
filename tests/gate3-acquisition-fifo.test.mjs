@@ -79,7 +79,7 @@ test('RULE-ACQUISITION-010 / RULE-ACQUISITION-011 FIFO queues forced cards in dr
   const acquired = acquirePhysicalDraws({
     state: activeState({
       zones: {
-        drawPile: ['paranoia_01', 'number_cyan_5_01', 'dare_01'],
+        drawPile: ['truth_01', 'number_cyan_5_01', 'dare_01'],
         discardPile: ['number_lime_1_01'],
         hands: { p1: ['number_lime_2_01'], p2: [] },
         pendingForced: []
@@ -91,11 +91,29 @@ test('RULE-ACQUISITION-010 / RULE-ACQUISITION-011 FIFO queues forced cards in dr
   });
   assert.equal(acquired.status, 'accepted');
   assert.deepEqual(acquired.result.ordinaryCardIds, ['number_cyan_5_01']);
-  assert.deepEqual(acquired.result.forcedCardIds, ['paranoia_01', 'dare_01']);
-  assert.deepEqual(acquired.result.state.forcedQueue.map((item) => item.cardInstanceId), ['paranoia_01', 'dare_01']);
-  assert.deepEqual(acquired.result.state.zones.pendingForced, ['paranoia_01', 'dare_01']);
-  assert.equal(acquired.result.state.zones.hands.p1.includes('paranoia_01'), false);
+  assert.deepEqual(acquired.result.forcedCardIds, ['truth_01', 'dare_01']);
+  assert.deepEqual(acquired.result.state.forcedQueue.map((item) => item.cardInstanceId), ['truth_01', 'dare_01']);
+  assert.deepEqual(acquired.result.state.zones.pendingForced, ['truth_01', 'dare_01']);
+  assert.equal(acquired.result.state.zones.hands.p1.includes('truth_01'), false);
   assert.equal(acquired.result.state.zones.hands.p1.includes('number_cyan_5_01'), true);
+});
+
+test('RULE-ACQUISITION-005 penalty acquisition rejects unfinished forced families before queueing them', () => {
+  const acquired = acquirePhysicalDraws({
+    state: activeState({
+      zones: {
+        drawPile: ['paranoia_01', 'number_cyan_5_01'],
+        discardPile: ['number_lime_1_01'],
+        hands: { p1: ['number_lime_2_01'], p2: [] },
+        pendingForced: []
+      }
+    }),
+    playerId: 'p1',
+    count: 2,
+    acquisition: 'penalty-draw'
+  });
+  assert.equal(acquired.status, 'rejected');
+  assert.equal(acquired.reason, 'FORCED_FAMILY_RESOLUTION_UNAVAILABLE');
 });
 
 test('RULE-ACQUISITION-008 / RULE-ACQUISITION-009 direct grants are not treated as draws', () => {

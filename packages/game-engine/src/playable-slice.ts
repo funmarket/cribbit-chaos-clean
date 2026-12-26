@@ -32,7 +32,7 @@ import {
   beginWildColorSelection,
   WILD_COLORS
 } from './families/simple-effects.ts';
-import { acquirePhysicalDraws, isCompleteForcedFamily, isForcedOnDrawFamily } from './acquisition.ts';
+import { acquirePhysicalDraws, drawBatchIsResolvable, isCompleteForcedFamily, isForcedOnDrawFamily } from './acquisition.ts';
 import {
   beginSocialFlow,
   commitSocialPrompt,
@@ -506,7 +506,7 @@ export function projectGameView(state: CanonicalGameState, playerId: PlayerId): 
     winner: winner ? { playerId: winner.playerId, displayName: displayName(winner) } : null,
     canStartGame: phase === 'waiting' && state.lifecycle?.hostPlayerId === playerId && state.players.length >= 2,
     availableActions: {
-      canDraw: isActorTurn(state, playerId) && state.zones.drawPile.length > 0,
+      canDraw: isActorTurn(state, playerId) && drawBatchIsResolvable(state, 1),
       playableCardIds,
       canSelectWildColor: state.pendingWild?.actorPlayerId === playerId,
       wildColors: state.pendingWild?.actorPlayerId === playerId ? [...WILD_COLORS] : [],
@@ -516,7 +516,7 @@ export function projectGameView(state: CanonicalGameState, playerId: PlayerId): 
       canSubmitManualPrompt: social?.stage === 'manual-prompt' && social.actorPlayerId === playerId,
       canCommitPrompt: social?.stage === 'prompt-preview' && social.actorPlayerId === playerId,
       canAnswer: social?.stage === 'respond' && social.targetPlayerId === playerId,
-      canPass: social?.stage === 'respond' && social.targetPlayerId === playerId,
+      canPass: social?.stage === 'respond' && social.targetPlayerId === playerId && drawBatchIsResolvable(state, 2),
       canNope: social?.stage === 'respond' && social.targetPlayerId === playerId && nopeCardIds.length > 0,
       nopeCardIds: social?.stage === 'respond' && social.targetPlayerId === playerId ? nopeCardIds : [],
       canRewind: social?.stage === 'prompt-preview' && social.actorPlayerId === playerId && social.prompt?.source === 'roulette' && !(state.rewindUsedPlayerIds ?? []).includes(playerId),

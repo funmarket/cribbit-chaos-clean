@@ -108,6 +108,31 @@ test('RULE-TRUTH-005 / RULE-PASS-003 Truth Pass draws exactly 2 for the target b
   assert.equal(passed.state.pendingSocial?.entry, 'forced-draw');
 });
 
+test('RULE-ACQUISITION-005 Pass cannot queue an unfinished forced family or deadlock the open Truth flow', () => {
+  const responding = playTruthToResponse(table({
+    zones: {
+      drawPile: ['paranoia_01', 'number_cyan_5_01', 'dare_01'],
+      discardPile: ['number_lime_1_01'],
+      hands: {
+        p1: ['truth_02', 'dare_02', 'number_lime_2_01'],
+        p2: ['nope_01', 'number_orange_9_01'],
+        p3: ['number_purple_3_01']
+      },
+      pendingForced: []
+    }
+  }));
+  assert.equal(projectGameView(responding, 'p2').availableActions.canPass, false);
+  assert.equal(projectGameView(responding, 'p2').availableActions.canAnswer, true);
+  const passed = apply(responding, 'p2', { kind: 'PASS_TRUTH' });
+  assert.equal(passed.status, 'rejected');
+  assert.equal(passed.reason, 'FORCED_FAMILY_RESOLUTION_UNAVAILABLE');
+  assert.equal(passed.state.pendingSocial.stage, 'respond');
+  assert.deepEqual(passed.state.zones.drawPile, ['paranoia_01', 'number_cyan_5_01', 'dare_01']);
+  const answered = apply(passed.state, 'p2', { kind: 'MARK_TRUTH_ANSWERED_LIVE' });
+  assert.equal(answered.status, 'accepted');
+  assert.equal(answered.state.pendingSocial, null);
+});
+
 test('RULE-NOPE-004 / RULE-NOPE-005 target Nope cancels Truth without Draw 2', () => {
   const responding = playTruthToResponse();
   const noped = apply(responding, 'p2', { kind: 'PLAY_NOPE', cardInstanceId: 'nope_01' });
