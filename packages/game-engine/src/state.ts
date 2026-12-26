@@ -150,4 +150,25 @@ export interface CanonicalGameState {
     readonly targetPlayerId: PlayerId | null;
     readonly publicResult: 'answered' | 'completed' | 'passed' | 'noped' | null;
   } | null;
+  readonly pendingEffect?: CanonicalPendingEffect | null;
+  readonly runtimeCards?: Readonly<Record<CardInstanceId, { readonly family: string; readonly sourceCardInstanceId?: CardInstanceId }>>;
+  readonly removedCardIds?: readonly CardInstanceId[];
+  readonly convertedSkipToDraw?: boolean;
+  readonly chaosReverseActive?: boolean;
+}
+
+export interface CanonicalPendingEffect {
+  readonly family: string;
+  readonly actorPlayerId: PlayerId;
+  readonly cardInstanceId: CardInstanceId;
+  readonly entry: 'play' | 'forced-draw';
+  readonly stage: string;
+  readonly targetPlayerId: PlayerId | null;
+  readonly secondaryPlayerId: PlayerId | null;
+  readonly promptText: string | null;
+  readonly mode: string | null;
+  readonly votes: Readonly<Record<PlayerId, string>>;
+  readonly answers: Readonly<Record<PlayerId, string>>;
+  readonly chaosEffect: 'blind_swap' | 'reverse_order' | null;
+  readonly blockedReason: string | null;
 }

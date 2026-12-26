@@ -46,7 +46,6 @@ test('command contracts never trust payload actor identity and keep family comma
   assert.match(source, /'PASS_TRUTH'/);
   assert.match(source, /'PLAY_NOPE'/);
   assert.equal(/readonly actorPlayerId: string;[\s\S]*interface GameCommandEnvelope/.test(source), false);
-  for (const term of ['DUEL', 'PARANOIA']) {
-    assert.equal(source.includes(term), false, `${contractsPath} must not freeze unimplemented ${term} commands`);
-  }
+  assert.match(source, /'DUEL_VOTE'/);
+  assert.match(source, /'PARANOIA_VOTE'/);
 });

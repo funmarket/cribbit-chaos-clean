@@ -8,3 +8,4 @@ export * from './continuation.ts';
 export * from './deck-invariants.ts';
 export * from './families/simple-effects.ts';
 export * from './acquisition.ts';
+export * from './flows/table-effects.ts';

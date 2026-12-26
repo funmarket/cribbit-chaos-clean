@@ -14,9 +14,47 @@ function fingerprint(command: GameCommandPayload): string {
   return JSON.stringify(command, Object.keys(command).sort());
 }
 
+function effectActor(state: CanonicalGameState): string | null {
+  const effect = state.pendingEffect;
+  if (!effect) return null;
+  if (effect.family === 'hijack' && effect.stage === 'takeover') return effect.targetPlayerId;
+  if (effect.stage === 'name-answer-player' || (effect.stage === 'respond' && effect.family !== 'duel')) return effect.targetPlayerId;
+  if (effect.stage === 'classic-decision') return effect.secondaryPlayerId;
+  if (effect.stage === 'opponent-answer') return effect.targetPlayerId;
+  if (effect.stage === 'vote') {
+    return state.players.map((player) => player.playerId).find((playerId) => !effect.votes[playerId] && playerId !== effect.targetPlayerId && (effect.family !== 'duel' || playerId !== effect.actorPlayerId)) ?? null;
+  }
+  return effect.actorPlayerId;
+}
+
 function botCommand(state: CanonicalGameState, actorPlayerId: string): GameCommandPayload {
   if (state.pendingWild?.actorPlayerId === actorPlayerId) {
     return { kind: 'SELECT_WILD_COLOR', color: 'lime' };
+  }
+  const effect = state.pendingEffect;
+  if (effect) {
+    const other = state.players.map((player) => player.playerId).find((playerId) => playerId !== actorPlayerId) ?? actorPlayerId;
+    if (effect.family === 'hijack' && effect.stage === 'takeover') {
+      const hand = state.zones.hands[actorPlayerId] ?? [];
+      const playable = hand.find((cardInstanceId) => isExecutableCardPlay(state, actorPlayerId, cardInstanceId));
+      return playable ? { kind: 'PLAY_CARD', cardInstanceId: playable } : { kind: 'DRAW_CARD' };
+    }
+    if (effect.stage === 'select-target') return { kind: 'SELECT_EFFECT_TARGET', targetPlayerId: other };
+    if (effect.stage === 'prompt') return { kind: 'SUBMIT_EFFECT_PROMPT', text: 'Please answer this table prompt now.' };
+    if (effect.stage === 'select-source' && effect.family === 'paranoia') return { kind: 'SELECT_PARANOIA_PROMPT_SOURCE', source: 'manual', text: 'What personal question should this table face?' };
+    if (effect.stage === 'select-source' && effect.family === 'duel') return { kind: 'SELECT_DUEL_PROMPT_SOURCE', text: 'Which answer fits this shared Duel question?' };
+    if (effect.stage === 'select-source' && effect.family === 'truth_or_chaos') return { kind: 'SELECT_TRUTH_OR_CHAOS_QUESTION', text: 'YES or NO: do you like this table question?' };
+    if (effect.stage === 'select-mode') return { kind: 'SELECT_PARANOIA_MODE', mode: 'classic' };
+    if (effect.stage === 'name-answer-player') return { kind: 'NAME_PARANOIA_ANSWER_PLAYER', playerId: other };
+    if (effect.stage === 'classic-decision') return { kind: 'DECIDE_PARANOIA_REVEAL', reveal: true };
+    if (effect.stage === 'respond' && effect.family === 'taboo') return { kind: 'ANSWER_TABOO_YES' };
+    if (effect.stage === 'respond' && effect.family === 'dig_me') return { kind: 'SUBMIT_DIG_ME_ANSWER', text: 'A written table answer.' };
+    if (effect.stage === 'respond' && effect.family === 'reverse_confession') return { kind: 'SUBMIT_REVERSE_CONFESSION', text: 'A confession about the chosen target.' };
+    if (effect.stage === 'select-timer') return { kind: 'SELECT_DUEL_TIMER', timerChoice: 'challenger-selected' };
+    if (effect.stage === 'challenger-answer' || effect.stage === 'opponent-answer') return { kind: 'SUBMIT_DUEL_RESPONSE', text: 'A shared Duel answer.' };
+    if (effect.stage === 'vote' && effect.family === 'duel') return { kind: 'DUEL_VOTE', candidatePlayerId: effect.actorPlayerId };
+    if (effect.stage === 'vote' && effect.family === 'paranoia') return { kind: 'PARANOIA_VOTE', vote: 'believe' };
+    if (effect.stage === 'select-effect' && effect.family === 'machiavelli') return { kind: 'SELECT_MACHIAVELLI_EFFECT', choice: 'convert_the_weak' };
   }
   const social = state.pendingSocial;
   if (social) {
@@ -60,11 +98,14 @@ export async function advanceSimulationBots(input: {
       (
         (state.pendingWild && state.pendingWild.actorPlayerId !== input.humanPlayerId) ||
         (state.pendingSocial && (state.pendingSocial.stage === 'respond' ? state.pendingSocial.targetPlayerId : state.pendingSocial.actorPlayerId) !== input.humanPlayerId) ||
+        (state.pendingEffect && effectActor(state) !== input.humanPlayerId) ||
         (state.turn?.currentPlayerId && state.turn.currentPlayerId !== input.humanPlayerId && state.rootFlow === null)
       )
     ) {
       if (actionCount >= 32) throw new Error('SIMULATION_BOT_ADVANCE_LIMIT');
-      const actorPlayerId = state.pendingSocial
+      const actorPlayerId = state.pendingEffect
+        ? effectActor(state)
+        : state.pendingSocial
         ? (state.pendingSocial.stage === 'respond' ? state.pendingSocial.targetPlayerId : state.pendingSocial.actorPlayerId)
         : (state.pendingWild?.actorPlayerId ?? state.turn?.currentPlayerId);
       if (!actorPlayerId || actorPlayerId === input.humanPlayerId) break;
@@ -83,7 +124,7 @@ export async function advanceSimulationBots(input: {
       if (transition.status === 'rejected') {
         // DRAW_PILE_EMPTY is fail-closed while recycle/terminal policy is unresolved.
         // Do not abort the simulation loop or invent a recycle.
-        if (transition.reason === 'DRAW_PILE_EMPTY' || transition.reason === 'FORCED_FAMILY_RESOLUTION_UNAVAILABLE') {
+        if (transition.reason === 'DRAW_PILE_EMPTY' || transition.reason === 'CHAOS_WEIGHTS_UNRESOLVED' || transition.reason === 'RULE-REVERSE-CONFESSION-004' || transition.reason === 'RULE-TRUTH-OR-CHAOS-016') {
           break;
         }
         throw new Error(`SIMULATION_BOT_REJECTED:${transition.reason}`);

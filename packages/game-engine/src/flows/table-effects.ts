@@ -1,0 +1,455 @@
+import { acquirePhysicalDraws, cardFamily } from '../acquisition.ts';
+import { settleContinuation } from '../continuation.ts';
+import type { CanonicalGameState, CanonicalPendingEffect, CardInstanceId, PlayerId } from '../state.ts';
+import { beginSocialFlow, startNextForcedSocial } from './social.ts';
+
+export function runtimeFamily(state: CanonicalGameState, cardInstanceId: CardInstanceId): string | undefined {
+  if (state.runtimeCards?.[cardInstanceId]) return state.runtimeCards[cardInstanceId].family;
+  const family = cardFamily(cardInstanceId);
+  if (family === 'skip' && state.convertedSkipToDraw) return 'draw';
+  return family;
+}
+
+function otherPlayers(state: CanonicalGameState, actorPlayerId: PlayerId): readonly PlayerId[] {
+  return state.players.map((player) => player.playerId).filter((playerId) => playerId !== actorPlayerId);
+}
+
+function holdCard(state: CanonicalGameState, actorPlayerId: PlayerId, cardInstanceId: CardInstanceId, entry: 'play' | 'forced-draw'): CanonicalGameState {
+  if (entry === 'forced-draw') return state;
+  return {
+    ...state,
+    zones: {
+      ...state.zones,
+      hands: {
+        ...state.zones.hands,
+        [actorPlayerId]: (state.zones.hands[actorPlayerId] ?? []).filter((cardId) => cardId !== cardInstanceId)
+      },
+      pendingForced: [...(state.zones.pendingForced ?? []), cardInstanceId]
+    },
+    forcedQueue: [
+      ...(state.forcedQueue ?? []),
+      { cardInstanceId, playerId: actorPlayerId, acquisition: 'voluntary-draw' }
+    ]
+  };
+}
+
+function openEffect(state: CanonicalGameState, effect: CanonicalPendingEffect): CanonicalGameState {
+  return {
+    ...state,
+    pendingEffect: effect,
+    rootFlow: {
+      rootFlowId: `${effect.family}:${effect.cardInstanceId}`,
+      stage: {
+        stageId: `${effect.family}:${effect.stage}:${effect.cardInstanceId}`,
+        eligibleParticipantIds: [effect.actorPlayerId],
+        acceptedSubmissions: [],
+        pendingParticipantIds: [effect.actorPlayerId],
+        deadlineId: null,
+        completionPolicyRef: `RULE-${effect.family.toUpperCase().replaceAll('_', '-')}`
+      },
+      continuationIds: []
+    },
+    winnerBoundary: { status: 'blocked', blockerRefs: ['RULE-CONTINUATION-004'] }
+  };
+}
+
+export function beginForcedFamily(input: {
+  readonly state: CanonicalGameState;
+  readonly family: string;
+  readonly actorPlayerId: PlayerId;
+  readonly cardInstanceId: CardInstanceId;
+  readonly entry: 'play' | 'forced-draw';
+}): CanonicalGameState {
+  if (input.family === 'truth' || input.family === 'dare') {
+    return beginSocialFlow({
+      state: input.state,
+      family: input.family,
+      actorPlayerId: input.actorPlayerId,
+      cardInstanceId: input.cardInstanceId,
+      entry: input.entry
+    });
+  }
+  const held = holdCard(input.state, input.actorPlayerId, input.cardInstanceId, input.entry);
+  if (input.family === 'chaos') {
+    const cleared = {
+      ...held,
+      chaosReverseActive: false,
+      persistentEffects: held.persistentEffects.filter((effect) => effect.effectKind !== 'chaos-reverse-order')
+    };
+    return openEffect(cleared, {
+      family: 'chaos',
+      actorPlayerId: input.actorPlayerId,
+      cardInstanceId: input.cardInstanceId,
+      entry: input.entry,
+      stage: 'select-effect',
+      targetPlayerId: null,
+      secondaryPlayerId: null,
+      promptText: null,
+      mode: null,
+      votes: {},
+      answers: {},
+      chaosEffect: null,
+      blockedReason: 'RULE-CHAOS-005'
+    });
+  }
+  const stage = input.family === 'paranoia' || input.family === 'duel' || input.family === 'truth_or_chaos' ? 'select-source'
+    : input.family === 'machiavelli' ? 'select-effect'
+    : 'select-target';
+  return openEffect(held, {
+    family: input.family,
+    actorPlayerId: input.actorPlayerId,
+    cardInstanceId: input.cardInstanceId,
+    entry: input.entry,
+    stage,
+    targetPlayerId: null,
+    secondaryPlayerId: null,
+    promptText: null,
+    mode: null,
+    votes: {},
+    answers: {},
+    chaosEffect: null,
+    blockedReason: null
+  });
+}
+
+export function startNextForcedInteraction(state: CanonicalGameState): CanonicalGameState {
+  if (state.pendingSocial || state.pendingEffect) return state;
+  const head = (state.forcedQueue ?? []).find((item) => item.cardInstanceId !== state.pendingEffect?.cardInstanceId);
+  if (!head) return state;
+  const family = runtimeFamily(state, head.cardInstanceId);
+  if (!family) return state;
+  if (family === 'truth' || family === 'dare') return startNextForcedSocial(state);
+  return beginForcedFamily({
+    state,
+    family,
+    actorPlayerId: head.playerId,
+    cardInstanceId: head.cardInstanceId,
+    entry: 'forced-draw'
+  });
+}
+
+function resolveHeldCard(state: CanonicalGameState, cardInstanceId: CardInstanceId): CanonicalGameState {
+  return {
+    ...state,
+    zones: {
+      ...state.zones,
+      pendingForced: (state.zones.pendingForced ?? []).filter((cardId) => cardId !== cardInstanceId),
+      discardPile: [...state.zones.discardPile, cardInstanceId]
+    },
+    forcedQueue: (state.forcedQueue ?? []).filter((item) => item.cardInstanceId !== cardInstanceId),
+    pendingEffect: null,
+    rootFlow: null,
+    continuations: [],
+    winnerBoundary: { status: 'ready' }
+  };
+}
+
+export function finishPendingEffect(
+  state: CanonicalGameState,
+  actorPlayerId: PlayerId,
+  options: { readonly advanceTurn?: boolean; readonly nextTurnPlayerId?: PlayerId } = {}
+): CanonicalGameState {
+  const effect = state.pendingEffect;
+  if (!effect) return state;
+  const resolved = resolveHeldCard(state, effect.cardInstanceId);
+  const next = startNextForcedInteraction(resolved);
+  if (next.pendingSocial || next.pendingEffect || (next.forcedQueue ?? []).some((item) => item.cardInstanceId !== next.pendingEffect?.cardInstanceId)) {
+    return { ...next, winnerBoundary: { status: 'blocked', blockerRefs: ['RULE-CONTINUATION-004'] } };
+  }
+  const handEmpty = (next.zones.hands[actorPlayerId] ?? []).length === 0;
+  return settleContinuation({
+    state: next,
+    actorPlayerId,
+    advanceTurn: options.advanceTurn ?? !handEmpty,
+    nextTurnPlayerId: options.nextTurnPlayerId
+  });
+}
+
+function requireEffect(state: CanonicalGameState, family: string, stage: string, actorPlayerId: PlayerId): CanonicalPendingEffect | { reason: string } {
+  const effect = state.pendingEffect;
+  if (!effect || effect.family !== family) return { reason: 'EFFECT_NOT_ACTIVE' };
+  if (effect.stage !== stage) return { reason: 'EFFECT_STAGE_MISMATCH' };
+  if (effect.actorPlayerId !== actorPlayerId) return { reason: 'NOT_EFFECT_ACTOR' };
+  return effect;
+}
+
+export function selectEffectTarget(state: CanonicalGameState, actorPlayerId: PlayerId, targetPlayerId: PlayerId) {
+  const effect = state.pendingEffect;
+  if (!effect || effect.stage !== 'select-target') return { status: 'rejected' as const, reason: 'TARGET_NOT_OPEN' };
+  if (effect.actorPlayerId !== actorPlayerId) return { status: 'rejected' as const, reason: 'NOT_EFFECT_ACTOR' };
+  if (targetPlayerId === actorPlayerId || !otherPlayers(state, actorPlayerId).includes(targetPlayerId)) {
+    return { status: 'rejected' as const, reason: 'INVALID_TARGET' };
+  }
+  if (effect.family === 'tag') {
+    const acquired = acquirePhysicalDraws({ state, playerId: targetPlayerId, count: 1, acquisition: 'penalty-draw' });
+    if (acquired.status === 'rejected') return acquired;
+    const tagged = { ...acquired.result.state, pendingEffect: { ...effect, targetPlayerId, stage: 'resolving' } };
+    return { status: 'accepted' as const, state: finishPendingEffect(tagged, actorPlayerId) };
+  }
+  if (effect.family === 'hijack') {
+    const swappedPlayers = state.players.map((player) => {
+      if (player.playerId === actorPlayerId) return { ...player, seat: state.players.find((entry) => entry.playerId === targetPlayerId)?.seat ?? player.seat };
+      if (player.playerId === targetPlayerId) return { ...player, seat: state.players.find((entry) => entry.playerId === actorPlayerId)?.seat ?? player.seat };
+      return player;
+    });
+    const acquired = acquirePhysicalDraws({
+      state: { ...state, players: swappedPlayers },
+      playerId: targetPlayerId,
+      count: 1,
+      acquisition: 'penalty-draw'
+    });
+    if (acquired.status === 'rejected') return acquired;
+    const hijacked = {
+      ...acquired.result.state,
+      pendingEffect: { ...effect, targetPlayerId, stage: 'takeover' },
+      turn: acquired.result.state.turn ? { ...acquired.result.state.turn, currentPlayerId: targetPlayerId } : acquired.result.state.turn
+    };
+    const next = startNextForcedInteraction({ ...hijacked, pendingEffect: hijacked.pendingEffect, rootFlow: null });
+    if (next.pendingSocial || (next.pendingEffect && next.pendingEffect.family !== 'hijack')) {
+      return { status: 'accepted' as const, state: { ...next, winnerBoundary: { status: 'blocked' as const, blockerRefs: ['RULE-HIJACK-010'] } } };
+    }
+    return {
+      status: 'accepted' as const,
+      state: {
+        ...hijacked,
+        rootFlow: null,
+        winnerBoundary: { status: 'blocked' as const, blockerRefs: ['RULE-HIJACK-010'] }
+      }
+    };
+  }
+  const nextStage = effect.family === 'taboo' || effect.family === 'dig_me' || effect.family === 'reverse_confession'
+    ? 'prompt'
+    : effect.family === 'paranoia'
+      ? 'select-mode'
+      : effect.family === 'duel'
+        ? 'select-timer'
+        : 'respond';
+  return {
+    status: 'accepted' as const,
+    state: openEffect(state, { ...effect, targetPlayerId, stage: nextStage })
+  };
+}
+
+export function submitEffectPrompt(state: CanonicalGameState, actorPlayerId: PlayerId, text: string) {
+  const effect = state.pendingEffect;
+  if (!effect || effect.stage !== 'prompt') return { status: 'rejected' as const, reason: 'PROMPT_NOT_OPEN' };
+  if (effect.actorPlayerId !== actorPlayerId) return { status: 'rejected' as const, reason: 'NOT_EFFECT_ACTOR' };
+  if (text.trim().length < 10) return { status: 'rejected' as const, reason: 'MANUAL_PROMPT_LENGTH_INVALID' };
+  if (effect.family === 'reverse_confession') {
+    return { status: 'accepted' as const, state: openEffect(state, { ...effect, promptText: text.trim(), stage: 'respond' }) };
+  }
+  return { status: 'accepted' as const, state: openEffect(state, { ...effect, promptText: text.trim(), stage: 'respond' }) };
+}
+
+export function answerTaboo(state: CanonicalGameState, actorPlayerId: PlayerId, yes: boolean) {
+  const effect = state.pendingEffect;
+  if (!effect || effect.family !== 'taboo' || effect.stage !== 'respond') return { status: 'rejected' as const, reason: 'TABOO_RESPONSE_NOT_OPEN' };
+  if (effect.targetPlayerId !== actorPlayerId) return { status: 'rejected' as const, reason: 'NOT_EFFECT_TARGET' };
+  if (yes) return { status: 'accepted' as const, state: finishPendingEffect(state, effect.actorPlayerId) };
+  const acquired = acquirePhysicalDraws({ state, playerId: actorPlayerId, count: 2, acquisition: 'penalty-draw' });
+  if (acquired.status === 'rejected') return acquired;
+  return { status: 'accepted' as const, state: finishPendingEffect(acquired.result.state, effect.actorPlayerId) };
+}
+
+export function answerDigMe(state: CanonicalGameState, actorPlayerId: PlayerId, text: string) {
+  const effect = state.pendingEffect;
+  if (!effect || effect.family !== 'dig_me' || effect.stage !== 'respond') return { status: 'rejected' as const, reason: 'DIG_ME_RESPONSE_NOT_OPEN' };
+  if (effect.targetPlayerId !== actorPlayerId) return { status: 'rejected' as const, reason: 'NOT_EFFECT_TARGET' };
+  if (!text.trim()) return { status: 'rejected' as const, reason: 'ANSWER_TEXT_REQUIRED' };
+  return { status: 'accepted' as const, state: finishPendingEffect(state, effect.actorPlayerId) };
+}
+
+export function submitReverseConfession(state: CanonicalGameState, actorPlayerId: PlayerId, text: string) {
+  const effect = state.pendingEffect;
+  if (!effect || effect.family !== 'reverse_confession' || effect.stage !== 'respond') {
+    return { status: 'rejected' as const, reason: 'REVERSE_CONFESSION_NOT_OPEN' };
+  }
+  if (effect.targetPlayerId !== actorPlayerId) return { status: 'rejected' as const, reason: 'NOT_EFFECT_TARGET' };
+  if (!text.trim()) return { status: 'rejected' as const, reason: 'ANSWER_TEXT_REQUIRED' };
+  return {
+    status: 'accepted' as const,
+    state: openEffect(state, {
+      ...effect,
+      promptText: text.trim(),
+      stage: 'unresolved-resolution',
+      blockedReason: 'RULE-REVERSE-CONFESSION-004'
+    })
+  };
+}
+
+export function selectParanoiaSource(state: CanonicalGameState, actorPlayerId: PlayerId, source: string, promptText: string) {
+  const effect = requireEffect(state, 'paranoia', 'select-source', actorPlayerId);
+  if ('reason' in effect) return { status: 'rejected' as const, reason: effect.reason };
+  return { status: 'accepted' as const, state: openEffect(state, { ...effect, mode: source, promptText, stage: 'select-target' }) };
+}
+
+export function selectParanoiaMode(state: CanonicalGameState, actorPlayerId: PlayerId, mode: 'classic' | 'stranger') {
+  const effect = state.pendingEffect;
+  if (!effect || effect.family !== 'paranoia' || effect.stage !== 'select-mode') return { status: 'rejected' as const, reason: 'PARANOIA_MODE_NOT_OPEN' };
+  if (effect.actorPlayerId !== actorPlayerId) return { status: 'rejected' as const, reason: 'NOT_EFFECT_ACTOR' };
+  return { status: 'accepted' as const, state: openEffect(state, { ...effect, mode, stage: mode === 'classic' ? 'name-answer-player' : 'respond' }) };
+}
+
+export function nameParanoiaAnswerPlayer(state: CanonicalGameState, actorPlayerId: PlayerId, namedPlayerId: PlayerId) {
+  const effect = state.pendingEffect;
+  if (!effect || effect.family !== 'paranoia' || effect.stage !== 'name-answer-player') return { status: 'rejected' as const, reason: 'PARANOIA_NAME_NOT_OPEN' };
+  if (effect.targetPlayerId !== actorPlayerId) return { status: 'rejected' as const, reason: 'NOT_EFFECT_TARGET' };
+  if (namedPlayerId === actorPlayerId || !state.players.some((player) => player.playerId === namedPlayerId)) {
+    return { status: 'rejected' as const, reason: 'INVALID_ANSWER_PLAYER' };
+  }
+  return { status: 'accepted' as const, state: openEffect(state, { ...effect, secondaryPlayerId: namedPlayerId, stage: 'classic-decision' }) };
+}
+
+export function decideParanoiaReveal(state: CanonicalGameState, actorPlayerId: PlayerId, reveal: boolean) {
+  const effect = state.pendingEffect;
+  if (!effect || effect.family !== 'paranoia' || effect.stage !== 'classic-decision') return { status: 'rejected' as const, reason: 'PARANOIA_DECISION_NOT_OPEN' };
+  if (effect.secondaryPlayerId !== actorPlayerId) return { status: 'rejected' as const, reason: 'NOT_ANSWER_PLAYER' };
+  if (reveal) return { status: 'accepted' as const, state: finishPendingEffect(state, effect.actorPlayerId) };
+  const acquired = acquirePhysicalDraws({ state, playerId: actorPlayerId, count: 1, acquisition: 'penalty-draw' });
+  if (acquired.status === 'rejected') return acquired;
+  return { status: 'accepted' as const, state: finishPendingEffect(acquired.result.state, effect.actorPlayerId) };
+}
+
+export function answerParanoiaStranger(state: CanonicalGameState, actorPlayerId: PlayerId, text: string) {
+  const effect = state.pendingEffect;
+  if (!effect || effect.family !== 'paranoia' || effect.stage !== 'respond' || effect.mode !== 'stranger') {
+    return { status: 'rejected' as const, reason: 'PARANOIA_RESPONSE_NOT_OPEN' };
+  }
+  if (effect.targetPlayerId !== actorPlayerId) return { status: 'rejected' as const, reason: 'NOT_EFFECT_TARGET' };
+  if (!text.trim()) return { status: 'rejected' as const, reason: 'ANSWER_TEXT_REQUIRED' };
+  return { status: 'accepted' as const, state: openEffect(state, { ...effect, answers: { [actorPlayerId]: text.trim() }, stage: 'vote' }) };
+}
+
+export function voteParanoia(state: CanonicalGameState, actorPlayerId: PlayerId, vote: 'believe' | 'lying') {
+  const effect = state.pendingEffect;
+  if (!effect || effect.family !== 'paranoia' || effect.stage !== 'vote') return { status: 'rejected' as const, reason: 'PARANOIA_VOTE_NOT_OPEN' };
+  if (actorPlayerId === effect.targetPlayerId) return { status: 'rejected' as const, reason: 'TARGET_CANNOT_VOTE' };
+  if (effect.votes[actorPlayerId]) return { status: 'rejected' as const, reason: 'DUPLICATE_VOTE' };
+  const votes = { ...effect.votes, [actorPlayerId]: vote };
+  const eligible = state.players.map((player) => player.playerId).filter((playerId) => playerId !== effect.targetPlayerId);
+  if (eligible.some((playerId) => !votes[playerId])) {
+    return { status: 'accepted' as const, state: { ...state, pendingEffect: { ...effect, votes } } };
+  }
+  const lying = Object.values(votes).filter((value) => value === 'lying').length;
+  const believe = Object.values(votes).filter((value) => value === 'believe').length;
+  if (lying > believe && effect.targetPlayerId) {
+    const acquired = acquirePhysicalDraws({ state: { ...state, pendingEffect: { ...effect, votes } }, playerId: effect.targetPlayerId, count: 2, acquisition: 'penalty-draw' });
+    if (acquired.status === 'rejected') return acquired;
+    return { status: 'accepted' as const, state: finishPendingEffect(acquired.result.state, effect.actorPlayerId) };
+  }
+  return { status: 'accepted' as const, state: finishPendingEffect({ ...state, pendingEffect: { ...effect, votes } }, effect.actorPlayerId) };
+}
+
+export function selectDuelSource(state: CanonicalGameState, actorPlayerId: PlayerId, promptText: string) {
+  const effect = requireEffect(state, 'duel', 'select-source', actorPlayerId);
+  if ('reason' in effect) return { status: 'rejected' as const, reason: effect.reason };
+  return { status: 'accepted' as const, state: openEffect(state, { ...effect, promptText, stage: 'select-target' }) };
+}
+
+export function selectDuelTimer(state: CanonicalGameState, actorPlayerId: PlayerId, timerChoice: string) {
+  const effect = state.pendingEffect;
+  if (!effect || effect.family !== 'duel' || effect.stage !== 'select-timer') return { status: 'rejected' as const, reason: 'DUEL_TIMER_NOT_OPEN' };
+  if (effect.actorPlayerId !== actorPlayerId) return { status: 'rejected' as const, reason: 'NOT_EFFECT_ACTOR' };
+  if (!timerChoice.trim()) return { status: 'rejected' as const, reason: 'DUEL_TIMER_REQUIRED' };
+  return { status: 'accepted' as const, state: openEffect(state, { ...effect, mode: timerChoice.trim(), stage: 'challenger-answer' }) };
+}
+
+export function answerDuel(state: CanonicalGameState, actorPlayerId: PlayerId, text: string) {
+  const effect = state.pendingEffect;
+  if (!effect || effect.family !== 'duel') return { status: 'rejected' as const, reason: 'DUEL_NOT_ACTIVE' };
+  if (!text.trim()) return { status: 'rejected' as const, reason: 'ANSWER_TEXT_REQUIRED' };
+  if (effect.stage === 'challenger-answer' && effect.actorPlayerId === actorPlayerId) {
+    return { status: 'accepted' as const, state: openEffect(state, { ...effect, answers: { ...effect.answers, [actorPlayerId]: text.trim() }, stage: 'opponent-answer' }) };
+  }
+  if (effect.stage === 'opponent-answer' && effect.targetPlayerId === actorPlayerId) {
+    const answers = { ...effect.answers, [actorPlayerId]: text.trim() };
+    const voters = state.players.map((player) => player.playerId).filter((playerId) => playerId !== effect.actorPlayerId && playerId !== effect.targetPlayerId);
+    if (voters.length === 0) return { status: 'accepted' as const, state: finishPendingEffect({ ...state, pendingEffect: { ...effect, answers } }, effect.actorPlayerId) };
+    return { status: 'accepted' as const, state: openEffect(state, { ...effect, answers, stage: 'vote' }) };
+  }
+  return { status: 'rejected' as const, reason: 'DUEL_ANSWER_NOT_OPEN' };
+}
+
+export function voteDuel(state: CanonicalGameState, actorPlayerId: PlayerId, candidatePlayerId: PlayerId) {
+  const effect = state.pendingEffect;
+  if (!effect || effect.family !== 'duel' || effect.stage !== 'vote') return { status: 'rejected' as const, reason: 'DUEL_VOTE_NOT_OPEN' };
+  if (actorPlayerId === effect.actorPlayerId || actorPlayerId === effect.targetPlayerId) return { status: 'rejected' as const, reason: 'DUELIST_CANNOT_VOTE' };
+  if (effect.votes[actorPlayerId]) return { status: 'rejected' as const, reason: 'DUPLICATE_VOTE' };
+  const votes = { ...effect.votes, [actorPlayerId]: candidatePlayerId };
+  const voters = state.players.map((player) => player.playerId).filter((playerId) => playerId !== effect.actorPlayerId && playerId !== effect.targetPlayerId);
+  if (voters.some((playerId) => !votes[playerId])) return { status: 'accepted' as const, state: { ...state, pendingEffect: { ...effect, votes } } };
+  return { status: 'accepted' as const, state: finishPendingEffect({ ...state, pendingEffect: { ...effect, votes } }, effect.actorPlayerId) };
+}
+
+export function selectMachiavelliEffect(state: CanonicalGameState, actorPlayerId: PlayerId, choice: string, entropy: number) {
+  const effect = requireEffect(state, 'machiavelli', 'select-effect', actorPlayerId);
+  if ('reason' in effect) return { status: 'rejected' as const, reason: effect.reason };
+  if (choice === 'paranoia_spreads') return { status: 'rejected' as const, reason: 'MACHIAVELLI_PARANOIA_SPLIT_UNRESOLVED' };
+  let next = state;
+  if (choice === 'convert_the_weak') next = { ...next, convertedSkipToDraw: true };
+  if (choice === 'no_mercy') {
+    const removed = [
+      ...next.zones.drawPile.filter((cardId) => runtimeFamily(next, cardId) === 'nope'),
+      ...next.zones.discardPile.filter((cardId) => runtimeFamily(next, cardId) === 'nope'),
+      ...Object.values(next.zones.hands).flat().filter((cardId) => runtimeFamily(next, cardId) === 'nope')
+    ];
+    next = {
+      ...next,
+      removedCardIds: [...(next.removedCardIds ?? []), ...removed],
+      zones: {
+        ...next.zones,
+        drawPile: next.zones.drawPile.filter((cardId) => runtimeFamily(next, cardId) !== 'nope'),
+        discardPile: next.zones.discardPile.filter((cardId) => runtimeFamily(next, cardId) !== 'nope'),
+        hands: Object.fromEntries(Object.entries(next.zones.hands).map(([playerId, hand]) => [playerId, hand.filter((cardId) => runtimeFamily(next, cardId) !== 'nope')]))
+      }
+    };
+  }
+  if (choice === 'taboo_for_all' || choice === 'reverse_confession') {
+    const family = choice === 'taboo_for_all' ? 'taboo' : 'reverse_confession';
+    const runtimeCards = { ...(next.runtimeCards ?? {}) };
+    const hands = { ...next.zones.hands };
+    next.players.forEach((player, index) => {
+      const cardId = `generated_${family}_${next.revision}_${index}_${Math.abs(entropy)}`;
+      runtimeCards[cardId] = { family };
+      hands[player.playerId] = [...(hands[player.playerId] ?? []), cardId];
+    });
+    next = { ...next, runtimeCards, zones: { ...next.zones, hands } };
+  }
+  if (choice === 'double_the_pressure') {
+    const runtimeCards = { ...(next.runtimeCards ?? {}) };
+    const extras: string[] = [];
+    next.zones.drawPile.forEach((cardId, index) => {
+      const family = runtimeFamily(next, cardId);
+      if (family === 'truth' || family === 'dare') {
+        const generated = `generated_${family}_${next.revision}_${index}_${Math.abs(entropy)}`;
+        runtimeCards[generated] = { family, sourceCardInstanceId: cardId };
+        extras.push(generated);
+      }
+    });
+    next = { ...next, runtimeCards, zones: { ...next.zones, drawPile: [...next.zones.drawPile, ...extras] } };
+  }
+  if (!['convert_the_weak', 'taboo_for_all', 'no_mercy', 'double_the_pressure', 'reverse_confession'].includes(choice)) {
+    return { status: 'rejected' as const, reason: 'INVALID_MACHIAVELLI_CHOICE' };
+  }
+  return { status: 'accepted' as const, state: finishPendingEffect({ ...next, pendingEffect: effect }, actorPlayerId) };
+}
+
+export function selectTruthOrChaosQuestion(state: CanonicalGameState, actorPlayerId: PlayerId, promptText: string) {
+  const effect = requireEffect(state, 'truth_or_chaos', 'select-source', actorPlayerId);
+  if ('reason' in effect) return { status: 'rejected' as const, reason: effect.reason };
+  return {
+    status: 'accepted' as const,
+    state: openEffect(state, {
+      ...effect,
+      promptText,
+      stage: 'unresolved-participants',
+      blockedReason: 'RULE-TRUTH-OR-CHAOS-016'
+    })
+  };
+}
+
+export function applyChaosEffect(state: CanonicalGameState, entropy: number) {
+  const effect = state.pendingEffect;
+  if (!effect || effect.family !== 'chaos') return { status: 'rejected' as const, reason: 'CHAOS_NOT_ACTIVE' };
+  return { status: 'rejected' as const, reason: 'CHAOS_WEIGHTS_UNRESOLVED', entropy };
+}

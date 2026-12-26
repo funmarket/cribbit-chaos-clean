@@ -32,7 +32,30 @@ import {
   beginWildColorSelection,
   WILD_COLORS
 } from './families/simple-effects.ts';
-import { acquirePhysicalDraws, drawBatchIsResolvable, isCompleteForcedFamily, isForcedOnDrawFamily } from './acquisition.ts';
+import { acquirePhysicalDraws } from './acquisition.ts';
+import {
+  answerDigMe,
+  answerDuel,
+  answerParanoiaStranger,
+  answerTaboo,
+  beginForcedFamily,
+  decideParanoiaReveal,
+  nameParanoiaAnswerPlayer,
+  runtimeFamily,
+  selectDuelSource,
+  selectDuelTimer,
+  selectEffectTarget,
+  selectMachiavelliEffect,
+  selectParanoiaMode,
+  selectParanoiaSource,
+  selectTruthOrChaosQuestion,
+  finishPendingEffect,
+  startNextForcedInteraction,
+  submitEffectPrompt,
+  submitReverseConfession,
+  voteDuel,
+  voteParanoia
+} from './flows/table-effects.ts';
 import {
   beginSocialFlow,
   commitSocialPrompt,
@@ -201,34 +224,39 @@ export function admitWaitingPlayer(input: {
 }
 
 function isActorTurn(state: CanonicalGameState, actorPlayerId: PlayerId): boolean {
-  return phaseOf(state) === 'active' && state.rootFlow === null && state.turn?.currentPlayerId === actorPlayerId && state.winnerBoundary.status !== 'declared';
+  if (phaseOf(state) !== 'active' || state.winnerBoundary.status === 'declared') return false;
+  if (state.pendingEffect?.family === 'hijack' && state.pendingEffect.stage === 'takeover') {
+    return state.pendingEffect.targetPlayerId === actorPlayerId && state.turn?.currentPlayerId === actorPlayerId;
+  }
+  return state.rootFlow === null && state.turn?.currentPlayerId === actorPlayerId;
 }
 export function isCanonicalHandPlayEligible(state: CanonicalGameState, playerId: PlayerId, cardInstanceId: CardInstanceId): boolean {
   if (!isActorTurn(state, playerId)) return false;
   if (!handFor(state, playerId).includes(cardInstanceId)) return false;
   const card = cardsById.get(cardInstanceId);
-  if (!card) return false;
+  const family = runtimeFamily(state, cardInstanceId) ?? card?.family;
+  if (!family) return false;
   const topDiscardId = state.zones.discardPile.at(-1);
   if (!topDiscardId) return false;
   const topDiscard = cardsById.get(topDiscardId);
   if (!topDiscard) return false;
   // RULE-NOPE is more specific than the broad owner Special definition:
   // Nope remains reaction-only until a typed PLAY_NOPE path exists.
-  if (card.family === 'nope') return false;
-  if (card.family !== 'number') return topDiscard.family === 'number';
-  if (topDiscard.family !== 'number') {
+  if (family === 'nope') return false;
+  if (family !== 'number') return (runtimeFamily(state, topDiscardId) ?? topDiscard.family) === 'number';
+  if ((runtimeFamily(state, topDiscardId) ?? topDiscard.family) !== 'number') {
     // The registry does not authorize treating an active Special as
     // transparent. Fail closed until a family rule explicitly preserves a
     // value through that Special; the persistent active color remains the
     // only current legal constraint.
-    return card.color === state.turn?.activeColor;
+    return card?.color === state.turn?.activeColor;
   }
-  return card.color === state.turn?.activeColor || card.value === topDiscard.value;
+  return card?.color === state.turn?.activeColor || card?.value === topDiscard.value;
 }
-const EXECUTABLE_PLAY_FAMILIES = new Set(['number', 'skip', 'reverse', 'wild', 'truth', 'dare']);
+const EXECUTABLE_PLAY_FAMILIES = new Set(['number', 'skip', 'reverse', 'wild', 'truth', 'dare', 'paranoia', 'chaos', 'duel', 'tag', 'truth_or_chaos', 'hijack', 'taboo', 'machiavelli', 'reverse_confession', 'dig_me']);
 
 export function isExecutableCardPlay(state: CanonicalGameState, playerId: PlayerId, cardInstanceId: CardInstanceId): boolean {
-  const family = cardsById.get(cardInstanceId)?.family;
+  const family = runtimeFamily(state, cardInstanceId) ?? cardsById.get(cardInstanceId)?.family;
   return family !== undefined && EXECUTABLE_PLAY_FAMILIES.has(family) && isCanonicalHandPlayEligible(state, playerId, cardInstanceId);
 }
 
@@ -239,10 +267,6 @@ function drawCardDefinition(): EngineTransitionDefinition<DrawCardCommandPayload
     apply({ state, authoritativeInputs }) {
       const actorPlayerId = authoritativeInputs.actorPlayerId;
       if (!isActorTurn(state, actorPlayerId)) return { status: 'rejected', reason: 'NOT_CURRENT_TURN' };
-      const nextCard = state.zones.drawPile[0];
-      if (nextCard && isForcedOnDrawFamily(nextCard) && !isCompleteForcedFamily(nextCard)) {
-        return { status: 'rejected', reason: 'FORCED_FAMILY_RESOLUTION_UNAVAILABLE' };
-      }
       const acquired = acquirePhysicalDraws({
         state,
         playerId: actorPlayerId,
@@ -252,15 +276,19 @@ function drawCardDefinition(): EngineTransitionDefinition<DrawCardCommandPayload
       if (acquired.status === 'rejected') return acquired;
       const drawnCard = acquired.result.drawnCardIds[0];
       if (acquired.result.forcedCardIds.length > 0) {
+        const started = startNextForcedInteraction(acquired.result.state);
         return {
           status: 'accepted',
-          state: startNextForcedSocial(acquired.result.state),
+          state: started,
           effects: [{ kind: 'FORCED_CARD_DRAWN', playerId: actorPlayerId, cardInstanceId: drawnCard }]
         };
       }
+      const drawnState = state.pendingEffect?.family === 'hijack' && state.pendingEffect.stage === 'takeover'
+        ? finishPendingEffect({ ...acquired.result.state, pendingEffect: state.pendingEffect }, state.pendingEffect.actorPlayerId, { nextTurnPlayerId: actorPlayerId, advanceTurn: true })
+        : withAdvancedTurn(acquired.result.state, actorPlayerId);
       return {
         status: 'accepted',
-        state: withAdvancedTurn(acquired.result.state, actorPlayerId),
+        state: drawnState,
         effects: [{ kind: 'CARD_DRAWN', playerId: actorPlayerId, cardInstanceId: drawnCard }]
       };
     }
@@ -275,37 +303,38 @@ function playCardDefinition(): EngineTransitionDefinition<PlayCardCommandPayload
       const actorPlayerId = authoritativeInputs.actorPlayerId;
       if (!isActorTurn(state, actorPlayerId)) return { status: 'rejected', reason: 'NOT_CURRENT_TURN' };
       const card = cardsById.get(command.cardInstanceId);
-      if (!card) return { status: 'rejected', reason: 'UNKNOWN_CARD_INSTANCE' };
-      if (card.family === 'draw') return { status: 'rejected', reason: 'DRAW_FAMILY_TURN_LOSS_UNRESOLVED' };
-      if (!EXECUTABLE_PLAY_FAMILIES.has(card.family)) return { status: 'rejected', reason: 'SPECIAL_FAMILY_NOT_IMPLEMENTED' };
+      const family = runtimeFamily(state, command.cardInstanceId) ?? card?.family;
+      if (!family) return { status: 'rejected', reason: 'UNKNOWN_CARD_INSTANCE' };
+      if (family === 'draw') return { status: 'rejected', reason: 'DRAW_FAMILY_TURN_LOSS_UNRESOLVED' };
+      if (!EXECUTABLE_PLAY_FAMILIES.has(family)) return { status: 'rejected', reason: 'SPECIAL_FAMILY_NOT_IMPLEMENTED' };
       if (!isExecutableCardPlay(state, actorPlayerId, command.cardInstanceId)) return { status: 'rejected', reason: 'ILLEGAL_ORDINARY_PLAY' };
-      if (card.family === 'skip') {
+      if (family === 'skip') {
         return {
           status: 'accepted',
           state: applySkip(state, actorPlayerId, command.cardInstanceId),
           effects: [{ kind: 'CARD_PLAYED', playerId: actorPlayerId, cardInstanceId: command.cardInstanceId }]
         };
       }
-      if (card.family === 'reverse') {
+      if (family === 'reverse') {
         return {
           status: 'accepted',
           state: applyReverse(state, actorPlayerId, command.cardInstanceId),
           effects: [{ kind: 'CARD_PLAYED', playerId: actorPlayerId, cardInstanceId: command.cardInstanceId }]
         };
       }
-      if (card.family === 'wild') {
+      if (family === 'wild') {
         return {
           status: 'accepted',
           state: beginWildColorSelection(state, actorPlayerId, command.cardInstanceId),
           effects: [{ kind: 'CARD_PLAYED', playerId: actorPlayerId, cardInstanceId: command.cardInstanceId }]
         };
       }
-      if (card.family === 'truth' || card.family === 'dare') {
+      if (family === 'truth' || family === 'dare' || EXECUTABLE_PLAY_FAMILIES.has(family) && family !== 'number' && family !== 'skip' && family !== 'reverse' && family !== 'wild') {
         return {
           status: 'accepted',
-          state: beginSocialFlow({
+          state: beginForcedFamily({
             state,
-            family: card.family,
+            family,
             actorPlayerId,
             cardInstanceId: command.cardInstanceId,
             entry: 'play'
@@ -321,16 +350,20 @@ function playCardDefinition(): EngineTransitionDefinition<PlayCardCommandPayload
           hands: { ...state.zones.hands, [actorPlayerId]: nextHand },
           discardPile: [...state.zones.discardPile, command.cardInstanceId]
         },
-        turn: state.turn ? { ...state.turn, ...(card.family === 'number' ? { activeColor: card.color as CardColor } : {}) } : state.turn,
+        turn: state.turn ? { ...state.turn, ...(family === 'number' && card?.color ? { activeColor: card.color as CardColor } : {}) } : state.turn,
         winnerBoundary: { status: 'ready' }
       };
+      const played = settleContinuation({
+        state: nextBase,
+        actorPlayerId,
+        advanceTurn: nextHand.length !== 0
+      });
+      const afterHijack = state.pendingEffect?.family === 'hijack' && state.pendingEffect.stage === 'takeover' && !played.pendingSocial && !played.pendingWild
+        ? finishPendingEffect({ ...played, pendingEffect: state.pendingEffect, rootFlow: null }, state.pendingEffect.actorPlayerId, { nextTurnPlayerId: actorPlayerId, advanceTurn: nextHand.length !== 0 })
+        : played;
       return {
         status: 'accepted',
-        state: settleContinuation({
-          state: nextBase,
-          actorPlayerId,
-          advanceTurn: nextHand.length !== 0
-        }),
+        state: afterHijack,
         effects: [{ kind: 'CARD_PLAYED', playerId: actorPlayerId, cardInstanceId: command.cardInstanceId }]
       };
     }
@@ -395,6 +428,41 @@ function socialDefinition(): EngineTransitionDefinition<GameCommandPayload, Soci
         return { status: 'rejected', reason: 'UNSUPPORTED_COMMAND_FOR_P7A_SLICE' };
       }
       if (applied.status === 'rejected') return applied;
+      const continued = applied.state.pendingSocial || applied.state.pendingEffect
+        ? applied.state
+        : startNextForcedInteraction(applied.state);
+      return { status: 'accepted', state: continued, effects: [{ kind: command.kind, playerId: actorPlayerId }] };
+    }
+  };
+}
+
+function effectDefinition(): EngineTransitionDefinition<GameCommandPayload, SocialAuthoritativeInputs, EngineEffect> {
+  return {
+    ruleRefs: ['RULE-TAG', 'RULE-HIJACK', 'RULE-TABOO', 'RULE-DIG-ME', 'RULE-PARANOIA-ENTRY', 'RULE-DUEL', 'RULE-MACHIAVELLI', 'RULE-REVERSE-CONFESSION', 'RULE-TRUTH-OR-CHAOS', 'RULE-CHAOS', 'RULE-CONTINUATION'],
+    cardConservation: 'preserve',
+    apply({ state, command, authoritativeInputs }) {
+      const actorPlayerId = authoritativeInputs.actorPlayerId;
+      let applied: { status: 'accepted'; state: CanonicalGameState } | { status: 'rejected'; reason: string };
+      if (command.kind === 'SELECT_EFFECT_TARGET') applied = selectEffectTarget(state, actorPlayerId, String(command.targetPlayerId ?? ''));
+      else if (command.kind === 'SUBMIT_EFFECT_PROMPT') applied = submitEffectPrompt(state, actorPlayerId, String(command.text ?? ''));
+      else if (command.kind === 'ANSWER_TABOO_YES') applied = answerTaboo(state, actorPlayerId, true);
+      else if (command.kind === 'REFUSE_TABOO') applied = answerTaboo(state, actorPlayerId, false);
+      else if (command.kind === 'SUBMIT_DIG_ME_ANSWER') applied = answerDigMe(state, actorPlayerId, String(command.text ?? ''));
+      else if (command.kind === 'SUBMIT_REVERSE_CONFESSION') applied = submitReverseConfession(state, actorPlayerId, String(command.text ?? ''));
+      else if (command.kind === 'SELECT_PARANOIA_PROMPT_SOURCE') applied = selectParanoiaSource(state, actorPlayerId, String(command.source ?? 'manual'), String(command.text ?? authoritativeInputs.roulettePrompt?.text ?? 'What personal question should this table face?'));
+      else if (command.kind === 'SELECT_PARANOIA_MODE') applied = selectParanoiaMode(state, actorPlayerId, command.mode === 'stranger' ? 'stranger' : 'classic');
+      else if (command.kind === 'NAME_PARANOIA_ANSWER_PLAYER') applied = nameParanoiaAnswerPlayer(state, actorPlayerId, String(command.playerId ?? ''));
+      else if (command.kind === 'DECIDE_PARANOIA_REVEAL') applied = decideParanoiaReveal(state, actorPlayerId, command.reveal === true);
+      else if (command.kind === 'SUBMIT_PARANOIA_RESPONSE') applied = answerParanoiaStranger(state, actorPlayerId, String(command.text ?? ''));
+      else if (command.kind === 'PARANOIA_VOTE') applied = voteParanoia(state, actorPlayerId, command.vote === 'lying' ? 'lying' : 'believe');
+      else if (command.kind === 'SELECT_DUEL_PROMPT_SOURCE') applied = selectDuelSource(state, actorPlayerId, String(command.text ?? authoritativeInputs.roulettePrompt?.text ?? 'Which answer fits this shared Duel question?'));
+      else if (command.kind === 'SELECT_DUEL_TIMER') applied = selectDuelTimer(state, actorPlayerId, String(command.timerChoice ?? ''));
+      else if (command.kind === 'SUBMIT_DUEL_RESPONSE') applied = answerDuel(state, actorPlayerId, String(command.text ?? ''));
+      else if (command.kind === 'DUEL_VOTE') applied = voteDuel(state, actorPlayerId, String(command.candidatePlayerId ?? ''));
+      else if (command.kind === 'SELECT_MACHIAVELLI_EFFECT') applied = selectMachiavelliEffect(state, actorPlayerId, String(command.choice ?? ''), state.revision + 1);
+      else if (command.kind === 'SELECT_TRUTH_OR_CHAOS_QUESTION') applied = selectTruthOrChaosQuestion(state, actorPlayerId, String(command.text ?? ''));
+      else return { status: 'rejected', reason: 'UNSUPPORTED_COMMAND_FOR_P7A_SLICE' };
+      if (applied.status === 'rejected') return applied;
       return { status: 'accepted', state: applied.state, effects: [{ kind: command.kind, playerId: actorPlayerId }] };
     }
   };
@@ -430,6 +498,27 @@ const SOCIAL_COMMANDS = new Set([
   'APPLY_DEADLINE_TIMEOUT'
 ]);
 
+const EFFECT_COMMANDS = new Set([
+  'SELECT_EFFECT_TARGET',
+  'SUBMIT_EFFECT_PROMPT',
+  'ANSWER_TABOO_YES',
+  'REFUSE_TABOO',
+  'SUBMIT_DIG_ME_ANSWER',
+  'SUBMIT_REVERSE_CONFESSION',
+  'SELECT_PARANOIA_PROMPT_SOURCE',
+  'SELECT_PARANOIA_MODE',
+  'NAME_PARANOIA_ANSWER_PLAYER',
+  'DECIDE_PARANOIA_REVEAL',
+  'SUBMIT_PARANOIA_RESPONSE',
+  'PARANOIA_VOTE',
+  'SELECT_DUEL_PROMPT_SOURCE',
+  'SELECT_DUEL_TIMER',
+  'SUBMIT_DUEL_RESPONSE',
+  'DUEL_VOTE',
+  'SELECT_MACHIAVELLI_EFFECT',
+  'SELECT_TRUTH_OR_CHAOS_QUESTION'
+]);
+
 export function resolvePlayableEngineCommand(input: {
   readonly actorPlayerId: PlayerId;
   readonly command: GameCommandPayload;
@@ -443,6 +532,7 @@ export function resolvePlayableEngineCommand(input: {
   if (input.command.kind === 'PLAY_CARD') return { authoritativeInputs, definition: playCardDefinition() as EngineTransitionDefinition<GameCommandPayload, SocialAuthoritativeInputs, EngineEffect> };
   if (input.command.kind === 'SELECT_WILD_COLOR') return { authoritativeInputs, definition: selectWildColorDefinition() as EngineTransitionDefinition<GameCommandPayload, SocialAuthoritativeInputs, EngineEffect> };
   if (SOCIAL_COMMANDS.has(input.command.kind)) return { authoritativeInputs, definition: socialDefinition() };
+  if (EFFECT_COMMANDS.has(input.command.kind)) return { authoritativeInputs, definition: effectDefinition() };
   return { authoritativeInputs, definition: unsupportedDefinition() as EngineTransitionDefinition<GameCommandPayload, SocialAuthoritativeInputs, EngineEffect> };
 }
 
@@ -495,7 +585,7 @@ export function projectGameView(state: CanonicalGameState, playerId: PlayerId): 
     activeColor: turn?.activeColor ?? null,
     direction: turn?.direction ?? 'clockwise',
     currentTurnPlayerId: turn?.currentPlayerId ?? null,
-    activeEffect: state.pendingWild ? 'WILD' : social ? social.family.toUpperCase() : null,
+    activeEffect: state.pendingWild ? 'WILD' : social ? social.family.toUpperCase() : state.pendingEffect ? state.pendingEffect.family.toUpperCase() : null,
     turnLabel: phase === 'waiting'
       ? 'Waiting for players'
       : winner
@@ -506,7 +596,7 @@ export function projectGameView(state: CanonicalGameState, playerId: PlayerId): 
     winner: winner ? { playerId: winner.playerId, displayName: displayName(winner) } : null,
     canStartGame: phase === 'waiting' && state.lifecycle?.hostPlayerId === playerId && state.players.length >= 2,
     availableActions: {
-      canDraw: isActorTurn(state, playerId) && drawBatchIsResolvable(state, 1),
+      canDraw: isActorTurn(state, playerId) && state.zones.drawPile.length > 0,
       playableCardIds,
       canSelectWildColor: state.pendingWild?.actorPlayerId === playerId,
       wildColors: state.pendingWild?.actorPlayerId === playerId ? [...WILD_COLORS] : [],
@@ -516,7 +606,7 @@ export function projectGameView(state: CanonicalGameState, playerId: PlayerId): 
       canSubmitManualPrompt: social?.stage === 'manual-prompt' && social.actorPlayerId === playerId,
       canCommitPrompt: social?.stage === 'prompt-preview' && social.actorPlayerId === playerId,
       canAnswer: social?.stage === 'respond' && social.targetPlayerId === playerId,
-      canPass: social?.stage === 'respond' && social.targetPlayerId === playerId && drawBatchIsResolvable(state, 2),
+      canPass: social?.stage === 'respond' && social.targetPlayerId === playerId && state.zones.drawPile.length >= 2,
       canNope: social?.stage === 'respond' && social.targetPlayerId === playerId && nopeCardIds.length > 0,
       nopeCardIds: social?.stage === 'respond' && social.targetPlayerId === playerId ? nopeCardIds : [],
       canRewind: social?.stage === 'prompt-preview' && social.actorPlayerId === playerId && social.prompt?.source === 'roulette' && !(state.rewindUsedPlayerIds ?? []).includes(playerId),

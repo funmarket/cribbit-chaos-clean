@@ -61,17 +61,16 @@ test('RULE-OPENING-006 / RULE-ACQUISITION-001 opening Truth stays dormant in han
   assert.equal(started.state.rootFlow, null);
 });
 
-test('RULE-ACQUISITION-005 / incomplete forced families fail closed and do not enter the hand', () => {
+test('RULE-ACQUISITION-003 / RULE-ACQUISITION-005 drawn Paranoia starts resolution and does not enter the hand', () => {
   const command = { kind: 'DRAW_CARD' };
   const transition = runEngineTransition({
     state: activeState(),
     command,
     ...resolvePlayableEngineCommand({ actorPlayerId: 'p1', command })
   });
-  assert.equal(transition.status, 'rejected');
-  assert.equal(transition.reason, 'FORCED_FAMILY_RESOLUTION_UNAVAILABLE');
+  assert.equal(transition.status, 'accepted');
   assert.equal(transition.state.zones.hands.p1.includes('paranoia_01'), false);
-  assert.deepEqual(transition.state.zones.drawPile, ['paranoia_01', 'number_cyan_5_01', 'dare_01']);
+  assert.equal(transition.state.pendingEffect?.family, 'paranoia');
   assert.equal(transition.state.turn.currentPlayerId, 'p1');
 });
 
@@ -98,7 +97,7 @@ test('RULE-ACQUISITION-010 / RULE-ACQUISITION-011 FIFO queues forced cards in dr
   assert.equal(acquired.result.state.zones.hands.p1.includes('number_cyan_5_01'), true);
 });
 
-test('RULE-ACQUISITION-005 penalty acquisition rejects unfinished forced families before queueing them', () => {
+test('RULE-ACQUISITION-005 penalty acquisition queues Paranoia instead of putting it in hand', () => {
   const acquired = acquirePhysicalDraws({
     state: activeState({
       zones: {
@@ -112,8 +111,9 @@ test('RULE-ACQUISITION-005 penalty acquisition rejects unfinished forced familie
     count: 2,
     acquisition: 'penalty-draw'
   });
-  assert.equal(acquired.status, 'rejected');
-  assert.equal(acquired.reason, 'FORCED_FAMILY_RESOLUTION_UNAVAILABLE');
+  assert.equal(acquired.status, 'accepted');
+  assert.equal(acquired.result.state.zones.hands.p1.includes('paranoia_01'), false);
+  assert.deepEqual(acquired.result.forcedCardIds, ['paranoia_01']);
 });
 
 test('RULE-ACQUISITION-008 / RULE-ACQUISITION-009 direct grants are not treated as draws', () => {

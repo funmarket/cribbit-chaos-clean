@@ -82,7 +82,8 @@ function cardIds(state: CanonicalGameState): readonly CardInstanceId[] {
     ...state.zones.drawPile,
     ...state.zones.discardPile,
     ...Object.values(state.zones.hands).flat(),
-    ...(state.zones.pendingForced ?? [])
+    ...(state.zones.pendingForced ?? []),
+    ...(state.removedCardIds ?? [])
   ];
 }
 
@@ -309,9 +310,11 @@ function assertCardConservation(
 ): void {
   const beforeIds = [...cardIds(before)].sort();
   const afterIds = [...cardIds(after)].sort();
+  const generated = Object.keys(after.runtimeCards ?? {}).filter((cardId) => !(before.runtimeCards ?? {})[cardId]);
+  const allowedAfter = afterIds.filter((cardId) => !generated.includes(cardId));
   if (
-    beforeIds.length !== afterIds.length ||
-    beforeIds.some((id, index) => id !== afterIds[index])
+    beforeIds.length !== allowedAfter.length ||
+    beforeIds.some((id, index) => id !== allowedAfter[index])
   ) {
     throw new Error('Engine transition violated physical card conservation');
   }

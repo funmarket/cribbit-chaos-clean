@@ -105,16 +105,13 @@ dbTest('P7A real API creates, joins, starts, draws, persists and syncs canonical
         body: JSON.stringify({ commandId: 'draw-once', expectedRevision: started.projection.revision, command: { kind: 'DRAW_CARD' } })
       });
       const draw = await drawResponse.json();
-      if (draw.ok) {
-        assert.equal(draw.projection.revision, started.projection.revision + 1);
-      } else {
-        assert.equal(draw.reason, 'FORCED_FAMILY_RESOLUTION_UNAVAILABLE');
-      }
+      assert.equal(draw.ok, true);
+      assert.equal(draw.projection.revision, started.projection.revision + 1);
 
       const bAfter = await json(await fetch(`${baseUrl}/api/sessions/${created.player.sessionId}/projection`, {
         headers: { cookie: ben.cookie }
       }));
-      assert.equal(bAfter.projection.revision, draw.ok ? draw.projection.revision : started.projection.revision);
+      assert.equal(bAfter.projection.revision, draw.projection.revision);
     });
   });
 });

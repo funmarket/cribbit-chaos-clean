@@ -258,7 +258,7 @@ function finishSocial(state: CanonicalGameState, flow: CanonicalSocialFlow, publ
       publicResult
     }
   }, flow);
-  const next = startNextForcedSocial(resolved);
+  const next = resolved;
   if (next.pendingSocial || (next.forcedQueue?.length ?? 0) > 0) {
     return { ...next, winnerBoundary: { status: 'blocked', blockerRefs: ['RULE-CONTINUATION-004'] } };
   }

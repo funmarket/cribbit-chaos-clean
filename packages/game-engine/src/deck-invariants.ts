@@ -21,14 +21,16 @@ export function isExactCanonicalDeckOrder(deck: readonly CardInstanceId[]): bool
 }
 
 export function assertCanonicalPhysicalConservation(state: CanonicalGameState): void {
-  const ids = physicalCardIds(state);
-  if (ids.length !== CANONICAL_DECK_SIZE) {
-    throw new Error(`CHAOS-133-V1 conservation failed: expected ${CANONICAL_DECK_SIZE} cards, found ${ids.length}`);
+  const ids = [...physicalCardIds(state), ...(state.removedCardIds ?? [])];
+  const generated = new Set(Object.keys(state.runtimeCards ?? {}));
+  const canonicalPresent = ids.filter((cardId) => !generated.has(cardId));
+  if (canonicalPresent.length !== CANONICAL_DECK_SIZE) {
+    throw new Error(`CHAOS-133-V1 conservation failed: expected ${CANONICAL_DECK_SIZE} cards, found ${canonicalPresent.length}`);
   }
   if (new Set(ids).size !== ids.length) {
     throw new Error('CHAOS-133-V1 conservation failed: duplicate physical card instance');
   }
-  for (const cardId of ids) {
+  for (const cardId of canonicalPresent) {
     if (!CANONICAL_IDS.has(cardId)) {
       throw new Error(`CHAOS-133-V1 conservation failed: unknown card ${cardId}`);
     }

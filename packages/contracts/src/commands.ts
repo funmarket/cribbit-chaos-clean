@@ -77,6 +77,91 @@ export interface ApplyDeadlineTimeoutCommandPayload {
   readonly deadlineId: string;
 }
 
+export interface SelectEffectTargetCommandPayload {
+  readonly kind: 'SELECT_EFFECT_TARGET';
+  readonly targetPlayerId: string;
+}
+
+export interface SubmitEffectPromptCommandPayload {
+  readonly kind: 'SUBMIT_EFFECT_PROMPT';
+  readonly text: string;
+}
+
+export interface AnswerTabooCommandPayload {
+  readonly kind: 'ANSWER_TABOO_YES' | 'REFUSE_TABOO';
+}
+
+export interface SubmitDigMeAnswerCommandPayload {
+  readonly kind: 'SUBMIT_DIG_ME_ANSWER';
+  readonly text: string;
+}
+
+export interface SubmitReverseConfessionCommandPayload {
+  readonly kind: 'SUBMIT_REVERSE_CONFESSION';
+  readonly text: string;
+}
+
+export interface SelectParanoiaSourceCommandPayload {
+  readonly kind: 'SELECT_PARANOIA_PROMPT_SOURCE';
+  readonly source: 'manual' | 'roulette';
+  readonly text?: string;
+}
+
+export interface SelectParanoiaModeCommandPayload {
+  readonly kind: 'SELECT_PARANOIA_MODE';
+  readonly mode: 'classic' | 'stranger';
+}
+
+export interface NameParanoiaAnswerPlayerCommandPayload {
+  readonly kind: 'NAME_PARANOIA_ANSWER_PLAYER';
+  readonly playerId: string;
+}
+
+export interface DecideParanoiaRevealCommandPayload {
+  readonly kind: 'DECIDE_PARANOIA_REVEAL';
+  readonly reveal: boolean;
+}
+
+export interface SubmitParanoiaResponseCommandPayload {
+  readonly kind: 'SUBMIT_PARANOIA_RESPONSE';
+  readonly text: string;
+}
+
+export interface ParanoiaVoteCommandPayload {
+  readonly kind: 'PARANOIA_VOTE';
+  readonly vote: 'believe' | 'lying';
+}
+
+export interface SelectDuelPromptSourceCommandPayload {
+  readonly kind: 'SELECT_DUEL_PROMPT_SOURCE';
+  readonly text?: string;
+}
+
+export interface SelectDuelTimerCommandPayload {
+  readonly kind: 'SELECT_DUEL_TIMER';
+  readonly timerChoice: string;
+}
+
+export interface SubmitDuelResponseCommandPayload {
+  readonly kind: 'SUBMIT_DUEL_RESPONSE';
+  readonly text: string;
+}
+
+export interface DuelVoteCommandPayload {
+  readonly kind: 'DUEL_VOTE';
+  readonly candidatePlayerId: string;
+}
+
+export interface SelectMachiavelliEffectCommandPayload {
+  readonly kind: 'SELECT_MACHIAVELLI_EFFECT';
+  readonly choice: string;
+}
+
+export interface SelectTruthOrChaosQuestionCommandPayload {
+  readonly kind: 'SELECT_TRUTH_OR_CHAOS_QUESTION';
+  readonly text: string;
+}
+
 export type KnownGameCommandPayload =
   | DrawCardCommandPayload
   | PlayCardCommandPayload
@@ -94,7 +179,24 @@ export type KnownGameCommandPayload =
   | PlayNopeCommandPayload
   | RewindPromptCommandPayload
   | FlagPromptCommandPayload
-  | ApplyDeadlineTimeoutCommandPayload;
+  | ApplyDeadlineTimeoutCommandPayload
+  | SelectEffectTargetCommandPayload
+  | SubmitEffectPromptCommandPayload
+  | AnswerTabooCommandPayload
+  | SubmitDigMeAnswerCommandPayload
+  | SubmitReverseConfessionCommandPayload
+  | SelectParanoiaSourceCommandPayload
+  | SelectParanoiaModeCommandPayload
+  | NameParanoiaAnswerPlayerCommandPayload
+  | DecideParanoiaRevealCommandPayload
+  | SubmitParanoiaResponseCommandPayload
+  | ParanoiaVoteCommandPayload
+  | SelectDuelPromptSourceCommandPayload
+  | SelectDuelTimerCommandPayload
+  | SubmitDuelResponseCommandPayload
+  | DuelVoteCommandPayload
+  | SelectMachiavelliEffectCommandPayload
+  | SelectTruthOrChaosQuestionCommandPayload;
 
 export interface UnknownGameCommandPayload {
   readonly kind: string;

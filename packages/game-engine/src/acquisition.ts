@@ -20,7 +20,17 @@ export const FORCED_ON_DRAW_FAMILIES = new Set([
 
 export const COMPLETE_FORCED_FAMILIES = new Set<string>([
   'truth',
-  'dare'
+  'dare',
+  'paranoia',
+  'chaos',
+  'duel',
+  'tag',
+  'truth_or_chaos',
+  'hijack',
+  'taboo',
+  'machiavelli',
+  'reverse_confession',
+  'dig_me'
 ]);
 
 export function cardFamily(cardInstanceId: CardInstanceId): string | undefined {
@@ -37,11 +47,8 @@ export function isCompleteForcedFamily(cardInstanceId: CardInstanceId): boolean 
   return family !== undefined && COMPLETE_FORCED_FAMILIES.has(family);
 }
 
-export function drawBatchIsResolvable(state: CanonicalGameState, count: number): boolean {
-  if (state.zones.drawPile.length < count) return false;
-  return state.zones.drawPile.slice(0, count).every((cardId) =>
-    !isForcedOnDrawFamily(cardId) || isCompleteForcedFamily(cardId)
-  );
+export function drawBatchIsAvailable(state: CanonicalGameState, count: number): boolean {
+  return state.zones.drawPile.length >= count;
 }
 
 export interface AcquisitionResult {
@@ -61,9 +68,6 @@ export function acquirePhysicalDraws(input: {
   if (input.state.zones.drawPile.length < input.count) return { status: 'rejected', reason: 'DRAW_PILE_EMPTY' };
 
   const drawnCardIds = input.state.zones.drawPile.slice(0, input.count);
-  if (!drawBatchIsResolvable(input.state, input.count)) {
-    return { status: 'rejected', reason: 'FORCED_FAMILY_RESOLUTION_UNAVAILABLE' };
-  }
   const ordinaryCardIds: CardInstanceId[] = [];
   const forcedItems: CanonicalForcedQueueItem[] = [];
   for (const cardId of drawnCardIds) {
