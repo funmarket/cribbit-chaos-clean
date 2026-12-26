@@ -34,6 +34,16 @@ export interface CanonicalZones {
   readonly drawPile: readonly CardInstanceId[];
   readonly discardPile: readonly CardInstanceId[];
   readonly hands: Readonly<Record<PlayerId, readonly CardInstanceId[]>>;
+  /** Cards drawn into the forced-on-draw FIFO and not yet resolved. */
+  readonly pendingForced?: readonly CardInstanceId[];
+}
+
+export type ForcedAcquisitionKind = 'voluntary-draw' | 'penalty-draw';
+
+export interface CanonicalForcedQueueItem {
+  readonly cardInstanceId: CardInstanceId;
+  readonly playerId: PlayerId;
+  readonly acquisition: ForcedAcquisitionKind;
 }
 
 export interface CanonicalSealedSubmission {
@@ -104,4 +114,5 @@ export interface CanonicalGameState {
   readonly winnerBoundary: WinnerBoundaryState;
   readonly lifecycle?: CanonicalGameLifecycle;
   readonly turn?: CanonicalTurnState | null;
+  readonly forcedQueue?: readonly CanonicalForcedQueueItem[];
 }

@@ -26,6 +26,11 @@ const specialFamilies = new Set([
   'wild', 'reverse', 'skip', 'draw',
 ]);
 
+function honestTimerLabel(projection: GameViewProjection): string {
+  if (projection.dueAtEpochMs == null) return '—';
+  return String(Math.max(0, Math.ceil((projection.dueAtEpochMs - Date.now()) / 1000)));
+}
+
 const esc = (value: unknown): string =>
   String(value ?? '').replace(/[&<>\"']/g, char => ({
     '&': '&amp;', '<': '&lt;', '>': '&gt;', '\"': '&quot;', "'": '&#039;',
@@ -332,7 +337,7 @@ function hydrateWebTemplate(projection: GameViewProjection, state: PresentationS
   html = setInner(html, 'gameRoomName', esc(projection.roomName));
   html = setInner(html, 'gameRoomMeta', `${projection.players.length} players • ${esc(projection.modeLabel)} • ${esc(projection.sessionId)}`);
   html = setInner(html, 'currentTurnName', esc(projection.players.find(player => player.isCurrentTurn)?.displayName ?? projection.turnLabel));
-  html = setInner(html, 'timerValue', '35');
+  html = setInner(html, 'timerValue', honestTimerLabel(projection));
   html = setInner(html, 'stageChip', esc(projection.status));
   html = setInner(html, 'boardPhaseLabel', esc(projection.activeEffect ?? 'Play / Draw'));
   html = setInner(html, 'activeChallengeTitle', esc(projection.activeEffect ?? 'Play or draw'));
@@ -427,7 +432,7 @@ function telegramGameTemplate(projection: GameViewProjection, state: Presentatio
     PLAYER_COUNT: String(projection.players.length),
     REVISION: String(projection.revision),
     CURRENT_TURN: esc(current?.displayName ?? projection.turnLabel),
-    TIMER_SECONDS: '35',
+    TIMER_SECONDS: honestTimerLabel(projection),
     DISCARD_MARKUP: telegramDiscardMarkup(projection.discardCard),
     DRAW_PILE_COUNT: String(projection.drawPileCount),
     DRAW_DISABLED: String(!canDraw),
@@ -463,7 +468,7 @@ export function renderCribbitHome(input: { readonly busy: boolean; readonly erro
   if (input.surface === 'telegram') return telegramRoomCreation(input);
   const fixture = {
     ...({} as GameViewProjection),
-    source: 'fixture-preview', sessionId: '', roomName: 'Night Squad', modeLabel: 'Party', round: 1, revision: 0, status: 'waiting', connection: 'connected', players: [], currentPlayer: { playerId: '', hand: [] }, drawPileCount: 0, discardCard: null, activeColor: null, direction: 'clockwise', currentTurnPlayerId: null, activeEffect: null, turnLabel: 'You', winner: null, canStartGame: false, availableActions: { canDraw: false, playableCardIds: [] },
+    source: 'fixture-preview', sessionId: '', roomName: 'Night Squad', modeLabel: 'Party', round: 1, revision: 0, status: 'waiting', connection: 'connected', players: [], currentPlayer: { playerId: '', hand: [] }, drawPileCount: 0, discardCard: null, activeColor: null, direction: 'clockwise', currentTurnPlayerId: null, activeEffect: null, turnLabel: 'You', winner: null, canStartGame: false, availableActions: { canDraw: false, playableCardIds: [] }, dueAtEpochMs: null,
   } as GameViewProjection;
   return hydrateWebTemplate(fixture, createPresentationState(), 'lobby', input);
 }

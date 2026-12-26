@@ -116,7 +116,7 @@ export function updateWebPresentation(root: HTMLElement, state: WebPresentationB
   setText(root, '#gameRoomName', projection.roomName);
   setText(root, '#gameRoomMeta', `${projection.players.length} players • ${projection.modeLabel} • ${projection.sessionId}`);
   setText(root, '#currentTurnName', currentTurn?.displayName ?? projection.turnLabel);
-  setText(root, '#timerValue', '—');
+  setText(root, '#timerValue', projection.dueAtEpochMs == null ? '—' : String(Math.max(0, Math.ceil((projection.dueAtEpochMs - Date.now()) / 1000))));
   setText(root, '#stageChip', projection.status);
   setText(root, '#boardPhaseLabel', projection.activeEffect ?? 'Play / Draw');
   setText(root, '#activeChallengeTitle', projection.activeEffect ?? 'Play or draw');

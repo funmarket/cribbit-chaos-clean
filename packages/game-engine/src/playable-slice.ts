@@ -18,6 +18,12 @@ import type {
   EngineEffect,
   EngineTransitionDefinition
 } from './kernel.ts';
+import { MIN_GAME_PLAYERS, nextWaitingSeat } from './admission.ts';
+import { settleContinuation } from './continuation.ts';
+import {
+  assertCanonicalPhysicalConservation,
+  isExactCanonicalDeckOrder
+} from './deck-invariants.ts';
 
 const OPENING_HAND_SIZE = 7;
 const DEFAULT_MODE_LABEL = 'Clean Web Slice';
@@ -59,14 +65,6 @@ function handFor(state: CanonicalGameState, playerId: PlayerId): readonly CardIn
   return state.zones.hands[playerId] ?? [];
 }
 
-function nextPlayerId(state: CanonicalGameState, currentPlayerId: PlayerId): PlayerId {
-  const ordered = [...state.players].sort((a, b) => a.seat - b.seat);
-  const index = ordered.findIndex((player) => player.playerId === currentPlayerId);
-  if (index < 0 || ordered.length === 0) return currentPlayerId;
-  const step = state.turn?.direction === 'counterclockwise' ? -1 : 1;
-  return ordered[(index + step + ordered.length) % ordered.length].playerId;
-}
-
 function phaseOf(state: CanonicalGameState): 'waiting' | 'active' | 'resolved' {
   if (state.winnerBoundary.status === 'declared') return 'resolved';
   return state.lifecycle?.phase ?? (state.turn ? 'active' : 'waiting');
@@ -81,14 +79,15 @@ export function createWaitingGameState(input: {
     gameId: input.sessionId,
     revision: 0,
     players: [{ playerId: input.hostPlayerId, seat: 0, displayName: input.hostDisplayName }],
-    zones: { drawPile: [], discardPile: [], hands: { [input.hostPlayerId]: [] } },
+    zones: { drawPile: [], discardPile: [], hands: { [input.hostPlayerId]: [] }, pendingForced: [] },
     rootFlow: null,
     continuations: [],
     persistentEffects: [],
     deadlines: [],
     winnerBoundary: { status: 'ready' },
     lifecycle: { phase: 'waiting', hostPlayerId: input.hostPlayerId },
-    turn: null
+    turn: null,
+    forcedQueue: []
   };
 }
 
@@ -99,7 +98,9 @@ export function addWaitingPlayer(input: {
 }): { readonly status: 'accepted'; readonly state: CanonicalGameState } | { readonly status: 'rejected'; readonly reason: string } {
   if (phaseOf(input.state) !== 'waiting') return { status: 'rejected', reason: 'SESSION_ALREADY_STARTED' };
   if (input.state.players.some((player) => player.playerId === input.playerId)) return { status: 'rejected', reason: 'PLAYER_ALREADY_JOINED' };
-  const nextPlayers = [...input.state.players, { playerId: input.playerId, seat: input.state.players.length, displayName: input.displayName }];
+  const allocated = nextWaitingSeat(input.state);
+  if (allocated.playerId !== input.playerId) return { status: 'rejected', reason: 'PLAYER_ID_ALLOCATION_MISMATCH' };
+  const nextPlayers = [...input.state.players, { playerId: input.playerId, seat: allocated.seat, displayName: input.displayName }];
   return {
     status: 'accepted',
     state: {
@@ -119,8 +120,8 @@ export function startPlayableGame(input: {
   readonly shuffledDeck: readonly CardInstanceId[];
 }): { readonly status: 'accepted'; readonly state: CanonicalGameState } | { readonly status: 'rejected'; readonly reason: string } {
   if (phaseOf(input.state) !== 'waiting') return { status: 'rejected', reason: 'SESSION_ALREADY_STARTED' };
-  if (input.state.players.length < 2) return { status: 'rejected', reason: 'START_REQUIRES_TWO_PLAYERS' };
-  if (new Set(input.shuffledDeck).size !== CANONICAL_CARD_INSTANCES.length) return { status: 'rejected', reason: 'INVALID_DECK_ORDER' };
+  if (input.state.players.length < MIN_GAME_PLAYERS) return { status: 'rejected', reason: 'START_REQUIRES_TWO_PLAYERS' };
+  if (!isExactCanonicalDeckOrder(input.shuffledDeck)) return { status: 'rejected', reason: 'INVALID_DECK_ORDER' };
 
   const hands: Record<PlayerId, CardInstanceId[]> = Object.fromEntries(input.state.players.map((player) => [player.playerId, []]));
   let cursor = 0;
@@ -139,31 +140,38 @@ export function startPlayableGame(input: {
   const drawPile = remaining.filter((_, index) => index !== discardIndex);
   const card = cardsById.get(discardCard);
 
-  return {
-    status: 'accepted',
-    state: {
-      ...input.state,
-      revision: input.state.revision + 1,
-      zones: { drawPile, discardPile: [discardCard], hands },
-      lifecycle: { phase: 'active', hostPlayerId: input.state.lifecycle?.hostPlayerId ?? input.state.players[0].playerId },
-      turn: {
-        currentPlayerId: input.state.players[0].playerId,
-        direction: 'clockwise',
-        activeColor: card?.color ?? null,
-        round: 1
-      },
-      winnerBoundary: { status: 'ready' }
-    }
+  const started: CanonicalGameState = {
+    ...input.state,
+    revision: input.state.revision + 1,
+    zones: { drawPile, discardPile: [discardCard], hands, pendingForced: [] },
+    lifecycle: { phase: 'active', hostPlayerId: input.state.lifecycle?.hostPlayerId ?? input.state.players[0].playerId },
+    turn: {
+      currentPlayerId: input.state.players[0].playerId,
+      direction: 'clockwise',
+      activeColor: card?.color ?? null,
+      round: 1
+    },
+    winnerBoundary: { status: 'ready' },
+    forcedQueue: [],
+    rootFlow: null,
+    continuations: []
   };
+  assertCanonicalPhysicalConservation(started);
+  return { status: 'accepted', state: started };
 }
 
 function withAdvancedTurn(state: CanonicalGameState, actorPlayerId: PlayerId): CanonicalGameState {
-  const turn = requireTurn(state);
-  if (!turn) return state;
-  return {
-    ...state,
-    turn: { ...turn, currentPlayerId: nextPlayerId(state, actorPlayerId) }
-  };
+  return settleContinuation({ state, actorPlayerId, advanceTurn: true });
+}
+
+export function admitWaitingPlayer(input: {
+  readonly state: CanonicalGameState;
+  readonly displayName: string;
+}): { readonly status: 'accepted'; readonly state: CanonicalGameState; readonly playerId: PlayerId; readonly seat: number } | { readonly status: 'rejected'; readonly reason: string } {
+  const allocated = nextWaitingSeat(input.state);
+  const added = addWaitingPlayer({ state: input.state, playerId: allocated.playerId, displayName: input.displayName });
+  if (added.status === 'rejected') return added;
+  return { status: 'accepted', state: added.state, playerId: allocated.playerId, seat: allocated.seat };
 }
 
 function isActorTurn(state: CanonicalGameState, actorPlayerId: PlayerId): boolean {
@@ -237,12 +245,15 @@ function playCardDefinition(): EngineTransitionDefinition<PlayCardCommandPayload
           discardPile: [...state.zones.discardPile, command.cardInstanceId]
         },
         turn: state.turn ? { ...state.turn, ...(card.family === 'number' ? { activeColor: card.color as CardColor } : {}) } : state.turn,
-        winnerBoundary: nextHand.length === 0 ? { status: 'declared', winnerPlayerId: actorPlayerId } : state.winnerBoundary,
-        lifecycle: nextHand.length === 0 ? { phase: 'resolved', hostPlayerId: state.lifecycle?.hostPlayerId ?? null } : state.lifecycle
+        winnerBoundary: { status: 'ready' }
       };
       return {
         status: 'accepted',
-        state: nextHand.length === 0 ? nextBase : withAdvancedTurn(nextBase, actorPlayerId),
+        state: settleContinuation({
+          state: nextBase,
+          actorPlayerId,
+          advanceTurn: nextHand.length !== 0
+        }),
         effects: [{ kind: 'CARD_PLAYED', playerId: actorPlayerId, cardInstanceId: command.cardInstanceId }]
       };
     }
@@ -327,6 +338,7 @@ export function projectGameView(state: CanonicalGameState, playerId: PlayerId): 
     availableActions: {
       canDraw: isActorTurn(state, playerId) && state.zones.drawPile.length > 0,
       playableCardIds
-    }
+    },
+    dueAtEpochMs: state.deadlines[0]?.dueAtEpochMs ?? null
   };
 }

@@ -46,7 +46,8 @@ export function createFixturePreview(status: ProjectionStatus = 'active'): Reado
     turnLabel: resolved ? 'Round resolved' : 'Your turn',
     winner: resolved ? { playerId:'maya', displayName:'Maya' } : null,
     canStartGame: false,
-    availableActions: { canDraw: !resolved, playableCardIds: ['c-lime-7'] }
+    availableActions: { canDraw: !resolved, playableCardIds: ['c-lime-7'] },
+    dueAtEpochMs: null
   };
   return deepFreeze({ projection });
 }

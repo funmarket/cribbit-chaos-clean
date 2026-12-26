@@ -51,4 +51,5 @@ export interface GameViewProjection {
     readonly canDraw: boolean;
     readonly playableCardIds: readonly string[];
   };
+  readonly dueAtEpochMs: number | null;
 }

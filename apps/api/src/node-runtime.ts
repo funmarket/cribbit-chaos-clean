@@ -313,13 +313,11 @@ export function createNodeApiHandler({
       if (route && request.method === 'POST' && route.action === 'join') {
         const context = await requireUser();
         const body = await readJson(request);
-        const existingCount = await sessionStore().memberCount(route.sessionId);
-        const playerId = `p${existingCount + 1}`;
         const displayName = safeDisplayName(body, context.user.displayName);
-        const joined = await sessionStore().joinSession({ sessionId: route.sessionId, principalId: context.userId, playerId, displayName });
+        const joined = await sessionStore().joinSession({ sessionId: route.sessionId, principalId: context.userId, displayName });
         if (joined.status === 'rejected') { sendJson(response, 400, { ok: false, code: joined.reason }); return; }
         sendJson(response, 200, {
-          player: { sessionId: route.sessionId, playerId, displayName },
+          player: { sessionId: route.sessionId, playerId: joined.value.playerId, displayName },
           projection: joined.value.projection
         });
         return;
