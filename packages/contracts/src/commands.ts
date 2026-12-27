@@ -147,6 +147,10 @@ export interface SubmitDuelResponseCommandPayload {
   readonly text: string;
 }
 
+export interface MarkDuelAnsweredLiveCommandPayload {
+  readonly kind: 'MARK_DUEL_ANSWERED_LIVE';
+}
+
 export interface DuelVoteCommandPayload {
   readonly kind: 'DUEL_VOTE';
   readonly candidatePlayerId: string;
@@ -194,6 +198,7 @@ export type KnownGameCommandPayload =
   | SelectDuelPromptSourceCommandPayload
   | SelectDuelTimerCommandPayload
   | SubmitDuelResponseCommandPayload
+  | MarkDuelAnsweredLiveCommandPayload
   | DuelVoteCommandPayload
   | SelectMachiavelliEffectCommandPayload
   | SelectTruthOrChaosQuestionCommandPayload;

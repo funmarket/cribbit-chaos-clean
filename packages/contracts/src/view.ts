@@ -65,7 +65,30 @@ export interface GameViewProjection {
     readonly nopeCardIds: readonly string[];
     readonly canRewind: boolean;
     readonly canFlag: boolean;
+    readonly canSelectEffectTarget: boolean;
+    readonly canSubmitEffectPrompt: boolean;
+    readonly canSelectEffectChoice: boolean;
+    readonly effectChoices: readonly string[];
+    readonly canAnswerEffect: boolean;
+    readonly canRefuseEffect: boolean;
+    readonly canVote: boolean;
+    readonly voteCandidates: readonly string[];
+    readonly canNameAnswerPlayer: boolean;
+    readonly eligibleAnswerPlayerIds: readonly string[];
+    readonly canDecideReveal: boolean;
   };
+  readonly effect: {
+    readonly family: string;
+    readonly stage: string;
+    readonly actorPlayerId: string;
+    readonly targetPlayerId: string | null;
+    readonly secondaryPlayerId: string | null;
+    readonly publicPrompt: string | null;
+    readonly privatePrompt: string | null;
+    readonly publicResult: string | null;
+    readonly blockedReason: string | null;
+    readonly duelWinnerPlayerId: string | null;
+  } | null;
   readonly social: {
     readonly family: 'truth' | 'dare';
     readonly actorPlayerId: string;

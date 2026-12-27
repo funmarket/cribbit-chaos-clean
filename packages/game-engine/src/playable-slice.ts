@@ -36,6 +36,7 @@ import { acquirePhysicalDraws } from './acquisition.ts';
 import {
   answerDigMe,
   answerDuel,
+  markDuelAnsweredLive,
   answerParanoiaStranger,
   answerTaboo,
   beginForcedFamily,
@@ -93,7 +94,7 @@ function avatarLabel(name: string): string {
 
 function cardToView(cardId: CardInstanceId): GameViewCard {
   const card = cardsById.get(cardId);
-  if (!card) return { instanceId: cardId, family: 'unknown', label: cardId, copy: 1 };
+  if (!card) return { instanceId: cardId, family: 'generated', label: cardId, copy: 1 };
   return {
     instanceId: card.instanceId,
     family: card.family,
@@ -225,9 +226,11 @@ export function admitWaitingPlayer(input: {
 
 function isActorTurn(state: CanonicalGameState, actorPlayerId: PlayerId): boolean {
   if (phaseOf(state) !== 'active' || state.winnerBoundary.status === 'declared') return false;
+  if (state.pendingSocial) return false;
   if (state.pendingEffect?.family === 'hijack' && state.pendingEffect.stage === 'takeover') {
     return state.pendingEffect.targetPlayerId === actorPlayerId && state.turn?.currentPlayerId === actorPlayerId;
   }
+  if (state.pendingEffect && state.pendingEffect.stage !== 'takeover') return false;
   return state.rootFlow === null && state.turn?.currentPlayerId === actorPlayerId;
 }
 export function isCanonicalHandPlayEligible(state: CanonicalGameState, playerId: PlayerId, cardInstanceId: CardInstanceId): boolean {
@@ -358,9 +361,11 @@ function playCardDefinition(): EngineTransitionDefinition<PlayCardCommandPayload
         actorPlayerId,
         advanceTurn: nextHand.length !== 0
       });
-      const afterHijack = state.pendingEffect?.family === 'hijack' && state.pendingEffect.stage === 'takeover' && !played.pendingSocial && !played.pendingWild
+      const afterHijack = state.pendingEffect?.family === 'hijack' && state.pendingEffect.stage === 'takeover' && !played.pendingSocial && !played.pendingWild && !played.pendingEffect
         ? finishPendingEffect({ ...played, pendingEffect: state.pendingEffect, rootFlow: null }, state.pendingEffect.actorPlayerId, { nextTurnPlayerId: actorPlayerId, advanceTurn: nextHand.length !== 0 })
-        : played;
+        : state.pendingEffect?.family === 'hijack' && state.pendingEffect.stage === 'takeover' && (played.pendingSocial || played.pendingWild || (played.pendingEffect && played.pendingEffect.family !== 'hijack'))
+          ? { ...played, pendingEffect: played.pendingEffect?.family === 'hijack' ? { ...state.pendingEffect, stage: 'takeover-resolving' } : played.pendingEffect }
+          : played;
       return {
         status: 'accepted',
         state: afterHijack,
@@ -428,9 +433,12 @@ function socialDefinition(): EngineTransitionDefinition<GameCommandPayload, Soci
         return { status: 'rejected', reason: 'UNSUPPORTED_COMMAND_FOR_P7A_SLICE' };
       }
       if (applied.status === 'rejected') return applied;
-      const continued = applied.state.pendingSocial || applied.state.pendingEffect
+      let continued = applied.state.pendingSocial || applied.state.pendingEffect
         ? applied.state
         : startNextForcedInteraction(applied.state);
+      if (!continued.pendingSocial && continued.pendingEffect?.family === 'hijack' && continued.pendingEffect.stage === 'takeover-resolving') {
+        continued = finishPendingEffect({ ...continued, pendingEffect: { ...continued.pendingEffect, stage: 'takeover' } }, continued.pendingEffect.actorPlayerId, { nextTurnPlayerId: continued.pendingEffect.targetPlayerId ?? continued.pendingEffect.actorPlayerId, advanceTurn: true });
+      }
       return { status: 'accepted', state: continued, effects: [{ kind: command.kind, playerId: actorPlayerId }] };
     }
   };
@@ -458,6 +466,7 @@ function effectDefinition(): EngineTransitionDefinition<GameCommandPayload, Soci
       else if (command.kind === 'SELECT_DUEL_PROMPT_SOURCE') applied = selectDuelSource(state, actorPlayerId, String(command.text ?? authoritativeInputs.roulettePrompt?.text ?? 'Which answer fits this shared Duel question?'));
       else if (command.kind === 'SELECT_DUEL_TIMER') applied = selectDuelTimer(state, actorPlayerId, String(command.timerChoice ?? ''));
       else if (command.kind === 'SUBMIT_DUEL_RESPONSE') applied = answerDuel(state, actorPlayerId, String(command.text ?? ''));
+      else if (command.kind === 'MARK_DUEL_ANSWERED_LIVE') applied = markDuelAnsweredLive(state, actorPlayerId);
       else if (command.kind === 'DUEL_VOTE') applied = voteDuel(state, actorPlayerId, String(command.candidatePlayerId ?? ''));
       else if (command.kind === 'SELECT_MACHIAVELLI_EFFECT') applied = selectMachiavelliEffect(state, actorPlayerId, String(command.choice ?? ''), state.revision + 1);
       else if (command.kind === 'SELECT_TRUTH_OR_CHAOS_QUESTION') applied = selectTruthOrChaosQuestion(state, actorPlayerId, String(command.text ?? ''));
@@ -514,6 +523,7 @@ const EFFECT_COMMANDS = new Set([
   'SELECT_DUEL_PROMPT_SOURCE',
   'SELECT_DUEL_TIMER',
   'SUBMIT_DUEL_RESPONSE',
+  'MARK_DUEL_ANSWERED_LIVE',
   'DUEL_VOTE',
   'SELECT_MACHIAVELLI_EFFECT',
   'SELECT_TRUTH_OR_CHAOS_QUESTION'
@@ -548,10 +558,34 @@ export function projectGameView(state: CanonicalGameState, playerId: PlayerId): 
     : null;
   const playableCardIds = handFor(state, playerId).filter((cardId) => isExecutableCardPlay(state, playerId, cardId));
   const social = state.pendingSocial ?? null;
+  const effect = state.pendingEffect ?? null;
   const nopeCardIds = handFor(state, playerId).filter((cardId) => cardId.startsWith('nope_'));
+  const otherPlayerIds = state.players.map((entry) => entry.playerId).filter((id) => id !== playerId);
   const eligibleTargetIds = social?.stage === 'select-target' && social.actorPlayerId === playerId
+    ? otherPlayerIds
+    : effect?.stage === 'select-target' && effect.actorPlayerId === playerId
+      ? otherPlayerIds
+      : [];
+  const effectChoices = effect?.actorPlayerId === playerId && effect.stage === 'select-mode'
+    ? ['classic', 'stranger']
+    : effect?.actorPlayerId === playerId && effect.stage === 'select-effect' && effect.family === 'machiavelli'
+      ? ['convert_the_weak', 'taboo_for_all', 'no_mercy', 'double_the_pressure', 'reverse_confession']
+      : effect?.actorPlayerId === playerId && effect.stage === 'select-timer'
+        ? ['challenger-selected']
+        : [];
+  const voteCandidates = effect?.stage === 'vote' && effect.family === 'duel' && playerId !== effect.actorPlayerId && playerId !== effect.targetPlayerId && !effect.votes[playerId]
+    ? [effect.actorPlayerId, effect.targetPlayerId].filter((id): id is string => Boolean(id))
+    : effect?.stage === 'vote' && effect.family === 'paranoia' && playerId !== effect.targetPlayerId && !effect.votes[playerId]
+      ? ['believe', 'lying']
+      : [];
+  const eligibleAnswerPlayerIds = effect?.family === 'paranoia' && effect.stage === 'name-answer-player' && effect.targetPlayerId === playerId
     ? state.players.map((entry) => entry.playerId).filter((id) => id !== playerId)
     : [];
+  const effectPromptVisibleToActor = Boolean(effect?.promptText) && effect?.actorPlayerId === playerId;
+  const effectPromptPublic = Boolean(effect?.promptText) && (
+    effect?.family === 'taboo' || effect?.family === 'dig_me' || effect?.family === 'duel' || effect?.family === 'truth_or_chaos'
+    || (effect?.family === 'paranoia' && (effect.stage === 'vote' || effect.mode === 'stranger' && effect.stage === 'respond'))
+  );
   return {
     source: 'server',
     sessionId: state.gameId,
@@ -602,16 +636,56 @@ export function projectGameView(state: CanonicalGameState, playerId: PlayerId): 
       wildColors: state.pendingWild?.actorPlayerId === playerId ? [...WILD_COLORS] : [],
       canSelectTarget: eligibleTargetIds.length > 0,
       eligibleTargetIds,
-      canSelectPromptSource: social?.stage === 'select-source' && social.actorPlayerId === playerId,
-      canSubmitManualPrompt: social?.stage === 'manual-prompt' && social.actorPlayerId === playerId,
+      canSelectPromptSource: (social?.stage === 'select-source' && social.actorPlayerId === playerId) || (effect?.stage === 'select-source' && effect.actorPlayerId === playerId && (effect.family === 'paranoia' || effect.family === 'duel')),
+      canSubmitManualPrompt: (social?.stage === 'manual-prompt' && social.actorPlayerId === playerId) || (effect?.stage === 'select-source' && effect.actorPlayerId === playerId && (effect.family === 'paranoia' || effect.family === 'duel' || effect.family === 'truth_or_chaos')),
       canCommitPrompt: social?.stage === 'prompt-preview' && social.actorPlayerId === playerId,
-      canAnswer: social?.stage === 'respond' && social.targetPlayerId === playerId,
+      canAnswer: (social?.stage === 'respond' && social.targetPlayerId === playerId)
+        || (effect?.stage === 'respond' && effect.targetPlayerId === playerId)
+        || (effect?.family === 'duel' && ((effect.stage === 'challenger-answer' && effect.actorPlayerId === playerId) || (effect.stage === 'opponent-answer' && effect.targetPlayerId === playerId)))
+        || (effect?.family === 'paranoia' && effect.stage === 'respond' && effect.mode === 'stranger' && effect.targetPlayerId === playerId),
       canPass: social?.stage === 'respond' && social.targetPlayerId === playerId && state.zones.drawPile.length >= 2,
       canNope: social?.stage === 'respond' && social.targetPlayerId === playerId && nopeCardIds.length > 0,
       nopeCardIds: social?.stage === 'respond' && social.targetPlayerId === playerId ? nopeCardIds : [],
       canRewind: social?.stage === 'prompt-preview' && social.actorPlayerId === playerId && social.prompt?.source === 'roulette' && !(state.rewindUsedPlayerIds ?? []).includes(playerId),
-      canFlag: Boolean(social?.prompt) && (social?.actorPlayerId === playerId || social?.targetPlayerId === playerId)
+      canFlag: Boolean(social?.prompt) && (social?.actorPlayerId === playerId || social?.targetPlayerId === playerId),
+      canSelectEffectTarget: Boolean(effect?.stage === 'select-target' && effect.actorPlayerId === playerId),
+      canSubmitEffectPrompt: Boolean(effect?.stage === 'prompt' && effect.actorPlayerId === playerId),
+      canSelectEffectChoice: effectChoices.length > 0,
+      effectChoices,
+      canAnswerEffect: Boolean(
+        (effect?.stage === 'respond' && effect.targetPlayerId === playerId)
+        || (effect?.family === 'duel' && ((effect.stage === 'challenger-answer' && effect.actorPlayerId === playerId) || (effect.stage === 'opponent-answer' && effect.targetPlayerId === playerId)))
+      ),
+      canRefuseEffect: Boolean(effect?.family === 'taboo' && effect.stage === 'respond' && effect.targetPlayerId === playerId),
+      canVote: voteCandidates.length > 0,
+      voteCandidates,
+      canNameAnswerPlayer: eligibleAnswerPlayerIds.length > 0,
+      eligibleAnswerPlayerIds,
+      canDecideReveal: Boolean(effect?.family === 'paranoia' && effect.stage === 'classic-decision' && effect.secondaryPlayerId === playerId)
     },
+    effect: effect ? {
+      family: effect.family,
+      stage: effect.stage,
+      actorPlayerId: effect.actorPlayerId,
+      targetPlayerId: effect.targetPlayerId,
+      secondaryPlayerId: effect.secondaryPlayerId,
+      publicPrompt: effectPromptPublic ? effect.promptText : null,
+      privatePrompt: effectPromptVisibleToActor && !effectPromptPublic ? effect.promptText : null,
+      publicResult: state.lastDuelResult && effect.family === 'duel' ? state.lastDuelResult.outcome : null,
+      blockedReason: effect.blockedReason,
+      duelWinnerPlayerId: state.lastDuelResult?.winnerPlayerId ?? null
+    } : !social && state.lastDuelResult ? {
+      family: 'duel',
+      stage: 'resolved',
+      actorPlayerId: state.lastDuelResult.challengerPlayerId,
+      targetPlayerId: state.lastDuelResult.opponentPlayerId,
+      secondaryPlayerId: null,
+      publicPrompt: null,
+      privatePrompt: null,
+      publicResult: state.lastDuelResult.outcome,
+      blockedReason: null,
+      duelWinnerPlayerId: state.lastDuelResult.winnerPlayerId
+    } : null,
     dueAtEpochMs: state.deadlines[0]?.dueAtEpochMs ?? null,
     social: social ? {
       family: social.family,

@@ -88,6 +88,13 @@ function mountCribbitChaosHero(root: HTMLElement): void {
     heroHost.querySelector<HTMLElement>('.cc-web-actions')?.append(startButton);
   }
 
+  const liveCreate = root.ownerDocument.createElement('button');
+  liveCreate.className = 'button';
+  liveCreate.type = 'button';
+  liveCreate.dataset.action = 'create-game';
+  liveCreate.textContent = 'Create live room';
+  heroHost.querySelector<HTMLElement>('.cc-web-actions')?.append(liveCreate);
+
   const liveStart = root.ownerDocument.createElement('button');
   liveStart.className = 'button';
   liveStart.type = 'button';

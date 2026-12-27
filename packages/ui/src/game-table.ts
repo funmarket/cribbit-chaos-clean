@@ -2,6 +2,7 @@
 // Key invariant: old UI structure stays template-owned; gameplay authority stays in clean server projections/handlers.
 // Explicitly out of scope: old runtime imports, client legality rules, old simulation engine, timers, or winner authority.
 import type { GameViewCard, GameViewProjection } from '../../contracts/src/view.ts';
+import { renderEffectControls } from './effect-controls.ts';
 import { CARD_BACK_ASSET, resolveCardFaceAsset } from '../../cards/src/presentation.ts';
 import type { CardPresentationIdentity } from '../../cards/src/types.ts';
 import { OLD_PACKAGES_UI_SRC_TEMPLATE_HTML } from './old-ui-source/source-text.ts';
@@ -442,15 +443,7 @@ function telegramGameTemplate(projection: GameViewProjection, state: Presentatio
     WILD_PICKER: projection.availableActions.canSelectWildColor
       ? `<div class="tg-wild-picker">${projection.availableActions.wildColors.map((color) => `<button class="tg-button" type="button" data-action="select-wild-color" data-wild-color="${esc(color)}">${esc(color)}</button>`).join('')}</div>`
       : '',
-    DECISION_CONTROLS: projection.availableActions.canSelectTarget
-      ? projection.availableActions.eligibleTargetIds.map((playerId) => `<button class="tg-button" type="button" data-action="select-social-target" data-target-player-id="${esc(playerId)}">${esc(playerId)}</button>`).join('')
-      : projection.availableActions.canSelectPromptSource
-        ? '<button class="tg-button" type="button" data-action="select-prompt-source" data-prompt-source="roulette">Roulette</button><button class="tg-button" type="button" data-action="select-prompt-source" data-prompt-source="manual">Manual</button>'
-        : projection.availableActions.canCommitPrompt
-          ? `<button class="tg-button" type="button" data-action="commit-social-prompt">Reveal prompt</button>`
-          : projection.availableActions.canAnswer
-            ? '<button class="tg-button" type="button" data-action="answer-live">Answered live</button>'
-            : '',
+    DECISION_CONTROLS: renderEffectControls(projection, 'telegram'),
     HAND_COUNT: String(projection.currentPlayer.hand.length),
     HAND_MARKUP: telegramHandMarkup(projection),
     PASS_DISABLED: String(!projection.availableActions.canPass),
@@ -478,7 +471,7 @@ export function renderCribbitHome(input: { readonly busy: boolean; readonly erro
   if (input.surface === 'telegram') return telegramRoomCreation(input);
   const fixture = {
     ...({} as GameViewProjection),
-    source: 'fixture-preview', sessionId: '', roomName: 'Night Squad', modeLabel: 'Party', round: 1, revision: 0, status: 'waiting', connection: 'connected', players: [], currentPlayer: { playerId: '', hand: [] }, drawPileCount: 0, discardCard: null, activeColor: null, direction: 'clockwise', currentTurnPlayerId: null, activeEffect: null, turnLabel: 'You', winner: null, canStartGame: false, availableActions: { canDraw: false, playableCardIds: [], canSelectWildColor: false, wildColors: [], canSelectTarget: false, eligibleTargetIds: [], canSelectPromptSource: false, canSubmitManualPrompt: false, canCommitPrompt: false, canAnswer: false, canPass: false, canNope: false, nopeCardIds: [], canRewind: false, canFlag: false }, dueAtEpochMs: null, social: null, discardPileCount: 0, resolvedDiscard: [],
+    source: 'fixture-preview', sessionId: '', roomName: 'Night Squad', modeLabel: 'Party', round: 1, revision: 0, status: 'waiting', connection: 'connected', players: [], currentPlayer: { playerId: '', hand: [] }, drawPileCount: 0, discardCard: null, activeColor: null, direction: 'clockwise', currentTurnPlayerId: null, activeEffect: null, turnLabel: 'You', winner: null, canStartGame: false, availableActions: { canDraw: false, playableCardIds: [], canSelectWildColor: false, wildColors: [], canSelectTarget: false, eligibleTargetIds: [], canSelectPromptSource: false, canSubmitManualPrompt: false, canCommitPrompt: false, canAnswer: false, canPass: false, canNope: false, nopeCardIds: [], canRewind: false, canFlag: false, canSelectEffectTarget: false, canSubmitEffectPrompt: false, canSelectEffectChoice: false, effectChoices: [], canAnswerEffect: false, canRefuseEffect: false, canVote: false, voteCandidates: [], canNameAnswerPlayer: false, eligibleAnswerPlayerIds: [], canDecideReveal: false }, dueAtEpochMs: null, social: null, effect: null, discardPileCount: 0, resolvedDiscard: [],
   } as GameViewProjection;
   return hydrateWebTemplate(fixture, createPresentationState(), 'lobby', input);
 }

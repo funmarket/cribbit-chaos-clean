@@ -148,7 +148,12 @@ export function createPostgresSessionStore(pool: Pool) {
           'select player_id from game_session_memberships where session_id = $1 and principal_id = $2',
           [input.sessionId, input.principalId]
         );
-        if (existing.rowCount) { await client.query('rollback'); return { status: 'rejected', reason: 'PLAYER_ALREADY_JOINED' }; }
+        if (existing.rowCount) {
+          const playerId = existing.rows[0]?.player_id;
+          if (!playerId) { await client.query('rollback'); return { status: 'rejected', reason: 'NOT_SESSION_MEMBER' }; }
+          await client.query('commit');
+          return { status: 'accepted', value: { playerId, state, projection: projectGameView(state, playerId) } };
+        }
         const next = admitWaitingPlayer({ state, displayName: input.displayName });
         if (next.status === 'rejected') { await client.query('rollback'); return next; }
         await updateState(client, next.state, state.revision);

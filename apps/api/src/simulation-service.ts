@@ -51,7 +51,7 @@ function botCommand(state: CanonicalGameState, actorPlayerId: string): GameComma
     if (effect.stage === 'respond' && effect.family === 'dig_me') return { kind: 'SUBMIT_DIG_ME_ANSWER', text: 'A written table answer.' };
     if (effect.stage === 'respond' && effect.family === 'reverse_confession') return { kind: 'SUBMIT_REVERSE_CONFESSION', text: 'A confession about the chosen target.' };
     if (effect.stage === 'select-timer') return { kind: 'SELECT_DUEL_TIMER', timerChoice: 'challenger-selected' };
-    if (effect.stage === 'challenger-answer' || effect.stage === 'opponent-answer') return { kind: 'SUBMIT_DUEL_RESPONSE', text: 'A shared Duel answer.' };
+    if (effect.stage === 'challenger-answer' || effect.stage === 'opponent-answer') return { kind: 'MARK_DUEL_ANSWERED_LIVE' };
     if (effect.stage === 'vote' && effect.family === 'duel') return { kind: 'DUEL_VOTE', candidatePlayerId: effect.actorPlayerId };
     if (effect.stage === 'vote' && effect.family === 'paranoia') return { kind: 'PARANOIA_VOTE', vote: 'believe' };
     if (effect.stage === 'select-effect' && effect.family === 'machiavelli') return { kind: 'SELECT_MACHIAVELLI_EFFECT', choice: 'convert_the_weak' };
@@ -103,10 +103,10 @@ export async function advanceSimulationBots(input: {
       )
     ) {
       if (actionCount >= 32) throw new Error('SIMULATION_BOT_ADVANCE_LIMIT');
-      const actorPlayerId = state.pendingEffect
-        ? effectActor(state)
-        : state.pendingSocial
+      const actorPlayerId = state.pendingSocial
         ? (state.pendingSocial.stage === 'respond' ? state.pendingSocial.targetPlayerId : state.pendingSocial.actorPlayerId)
+        : state.pendingEffect
+        ? effectActor(state)
         : (state.pendingWild?.actorPlayerId ?? state.turn?.currentPlayerId);
       if (!actorPlayerId || actorPlayerId === input.humanPlayerId) break;
       const command = botCommand(state, actorPlayerId);

@@ -1,0 +1,72 @@
+import type { GameViewProjection } from '../../contracts/src/view.ts';
+
+function escapeHtml(value: unknown): string {
+  return String(value ?? '').replace(/[&<>"']/g, char => ({
+    '&': '&amp;',
+    '<': '&lt;',
+    '>': '&gt;',
+    '"': '&quot;',
+    "'": '&#039;',
+  })[char] ?? char);
+}
+
+function playerLabel(projection: GameViewProjection, playerId: string): string {
+  return projection.players.find((player) => player.playerId === playerId)?.displayName ?? playerId;
+}
+
+export function renderEffectControls(projection: GameViewProjection, surface: 'web' | 'telegram' = 'web'): string {
+  const buttonClass = surface === 'telegram' ? 'tg-button' : 'button';
+  const actions = projection.availableActions;
+  const prompt = projection.effect?.publicPrompt ?? projection.effect?.privatePrompt ?? projection.social?.publicPrompt ?? projection.social?.privatePrompt ?? '';
+  const parts: string[] = [];
+  if (projection.effect?.blockedReason) {
+    parts.push(`<p data-effect-blocked="${escapeHtml(projection.effect.blockedReason)}">This effect is waiting on an unresolved owner rule: ${escapeHtml(projection.effect.blockedReason)}</p>`);
+  }
+  if (prompt) parts.push(`<p data-effect-prompt>${escapeHtml(prompt)}</p>`);
+  if (actions.canSelectTarget) {
+    parts.push(actions.eligibleTargetIds.map((playerId) =>
+      `<button class="${buttonClass}" type="button" data-action="select-social-target" data-target-player-id="${escapeHtml(playerId)}">${escapeHtml(playerLabel(projection, playerId))}</button>`
+    ).join(''));
+  }
+  if (actions.canSelectPromptSource) {
+    parts.push(`<button class="${buttonClass}" type="button" data-action="select-prompt-source" data-prompt-source="roulette">Roulette</button>`);
+    parts.push(`<button class="${buttonClass}" type="button" data-action="select-prompt-source" data-prompt-source="manual">Manual</button>`);
+  }
+  if (actions.canSubmitManualPrompt || actions.canSubmitEffectPrompt || actions.canAnswerEffect) {
+    const formKind = actions.canSubmitManualPrompt || actions.canSubmitEffectPrompt ? 'prompt' : 'answer';
+    parts.push(`<form data-effect-form="${formKind}"><input name="text" minlength="1" required /><button class="${buttonClass}" type="submit">Submit</button></form>`);
+  }
+  if (actions.canCommitPrompt) {
+    parts.push(`<button class="${buttonClass}" type="button" data-action="commit-social-prompt">Reveal prompt</button>`);
+  }
+  if (actions.canAnswer) {
+    parts.push(`<button class="${buttonClass}" type="button" data-action="answer-live">Answered live</button>`);
+  }
+  if (actions.canRefuseEffect) {
+    parts.push(`<button class="${buttonClass}" type="button" data-action="answer-taboo-yes">YES</button>`);
+    parts.push(`<button class="${buttonClass}" type="button" data-action="refuse-taboo">Draw 2</button>`);
+  }
+  if (actions.canSelectEffectChoice) {
+    parts.push(actions.effectChoices.map((choice) =>
+      `<button class="${buttonClass}" type="button" data-action="select-effect-choice" data-effect-choice="${escapeHtml(choice)}">${escapeHtml(choice)}</button>`
+    ).join(''));
+  }
+  if (actions.canNameAnswerPlayer) {
+    parts.push(actions.eligibleAnswerPlayerIds.map((playerId) =>
+      `<button class="${buttonClass}" type="button" data-action="name-answer-player" data-player-id="${escapeHtml(playerId)}">${escapeHtml(playerLabel(projection, playerId))}</button>`
+    ).join(''));
+  }
+  if (actions.canDecideReveal) {
+    parts.push(`<button class="${buttonClass}" type="button" data-action="decide-reveal" data-reveal="true">Reveal</button>`);
+    parts.push(`<button class="${buttonClass}" type="button" data-action="decide-reveal" data-reveal="false">Keep secret</button>`);
+  }
+  if (actions.canVote) {
+    parts.push(actions.voteCandidates.map((candidate) =>
+      `<button class="${buttonClass}" type="button" data-action="cast-vote" data-vote-candidate="${escapeHtml(candidate)}">${escapeHtml(playerLabel(projection, candidate) === candidate && (candidate === 'believe' || candidate === 'lying') ? candidate : playerLabel(projection, candidate))}</button>`
+    ).join(''));
+  }
+  if (projection.effect?.stage === 'resolved' && projection.effect.family === 'duel') {
+    parts.push(`<p data-duel-recap>${projection.effect.duelWinnerPlayerId ? `Duel recap winner: ${escapeHtml(playerLabel(projection, projection.effect.duelWinnerPlayerId))}` : 'Duel recap: no Duel winner'}</p>`);
+  }
+  return parts.join('');
+}

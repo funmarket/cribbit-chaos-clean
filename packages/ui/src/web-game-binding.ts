@@ -1,4 +1,5 @@
 import type { GameViewProjection } from '../../contracts/src/view.ts';
+import { renderEffectControls } from './effect-controls.ts';
 import { renderWebProjectionCard } from './web-card-presentation.ts';
 
 export interface WebPresentationBindingState {
@@ -130,22 +131,18 @@ export function updateWebPresentation(root: HTMLElement, state: WebPresentationB
   setText(root, '#drawPileCount', `${projection.drawPileCount} left`);
   setText(root, '#handCount', `${projection.currentPlayer.hand.length} cards`);
   setHtml(root, '#handScroll', handMarkup(projection));
-  if (projection.availableActions.canSelectTarget) {
-    setHtml(
-      root,
-      '#activeChallengeCopy',
-      projection.availableActions.eligibleTargetIds
-        .map((playerId) => `<button class="button" type="button" data-action="select-social-target" data-target-player-id="${escapeHtml(playerId)}">${escapeHtml(playerId)}</button>`)
-        .join(''),
-    );
-  } else if (projection.availableActions.canSelectPromptSource) {
-    setHtml(root, '#activeChallengeCopy', '<button class="button" type="button" data-action="select-prompt-source" data-prompt-source="roulette">Roulette</button><button class="button" type="button" data-action="select-prompt-source" data-prompt-source="manual">Manual</button>');
-  } else if (projection.availableActions.canCommitPrompt) {
-    setHtml(root, '#activeChallengeCopy', `${escapeHtml(projection.social?.privatePrompt ?? '')}<button class="button" type="button" data-action="commit-social-prompt">Reveal prompt</button>`);
-  } else if (projection.availableActions.canAnswer) {
-    setHtml(root, '#activeChallengeCopy', `${escapeHtml(projection.social?.publicPrompt ?? '')}<button class="button" type="button" data-action="answer-live">Answered live</button>`);
+  const effectControls = renderEffectControls(projection, 'web');
+  if (effectControls) {
+    setHtml(root, '#activeChallengeCopy', effectControls);
   } else if (projection.social?.publicPrompt) {
     setText(root, '#activeChallengeCopy', projection.social.publicPrompt);
+  } else if (projection.effect?.stage === 'resolved' && projection.effect.publicResult && !projection.social) {
+    setText(root, '#activeChallengeCopy', projection.effect.duelWinnerPlayerId ? `Duel recap winner: ${projection.effect.duelWinnerPlayerId}` : 'Duel recap: no Duel winner');
+  }
+  if (projection.status === 'waiting') {
+    const roomCopy = `Room ${projection.sessionId}. Share this code so another player can join.`;
+    setText(root, '#lobbyTitle', `Room ${projection.sessionId}`);
+    setText(root, '.panel-subtitle', roomCopy);
   }
   if (projection.availableActions.canSelectWildColor) {
     setHtml(
@@ -163,7 +160,9 @@ export function updateWebPresentation(root: HTMLElement, state: WebPresentationB
   setText(
     root,
     '#authorityCopy',
-    state.error ?? 'Server projection owns legality, hand ownership, winner and revision.',
+    state.error ?? (projection.status === 'waiting'
+      ? `Room ${projection.sessionId}. Share this code so another player can join.`
+      : 'Server projection owns legality, hand ownership, winner and revision.'),
   );
 
   root.querySelectorAll<HTMLButtonElement>('[data-draw-control]').forEach(button => {

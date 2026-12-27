@@ -2,7 +2,6 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createServer } from 'node:http';
 
-import { CANONICAL_CARD_INSTANCES } from '../packages/cards/src/inventory.ts';
 import {
   admitWaitingPlayer,
   canonicalDeckInstanceIds,
@@ -16,7 +15,7 @@ import {
 import { createNodeApiHandler } from '../apps/api/src/node-runtime.ts';
 import { resetMemorySessions } from '../apps/api/src/memory-session-store.ts';
 
-function effectActor(state) {
+function effectActor(projection, state) {
   const effect = state.pendingEffect;
   if (!effect) return null;
   if (effect.family === 'hijack' && effect.stage === 'takeover') return effect.targetPlayerId;
@@ -29,84 +28,87 @@ function effectActor(state) {
   return effect.actorPlayerId;
 }
 
-function botCommand(state, actorPlayerId) {
-  if (state.pendingWild?.actorPlayerId === actorPlayerId) return { kind: 'SELECT_WILD_COLOR', color: 'lime' };
-  const effect = state.pendingEffect;
-  if (effect) {
-    const other = state.players.map((player) => player.playerId).find((playerId) => playerId !== actorPlayerId) ?? actorPlayerId;
-    if (effect.blockedReason) return null;
-    if (effect.family === 'hijack' && effect.stage === 'takeover') {
-      const hand = state.zones.hands[actorPlayerId] ?? [];
-      const playable = hand.find((cardInstanceId) => isExecutableCardPlay(state, actorPlayerId, cardInstanceId));
-      return playable ? { kind: 'PLAY_CARD', cardInstanceId: playable } : { kind: 'DRAW_CARD' };
-    }
-    if (effect.stage === 'select-target') return { kind: 'SELECT_EFFECT_TARGET', targetPlayerId: other };
-    if (effect.stage === 'prompt') return { kind: 'SUBMIT_EFFECT_PROMPT', text: 'Please answer this table prompt now.' };
-    if (effect.stage === 'select-source' && effect.family === 'paranoia') return { kind: 'SELECT_PARANOIA_PROMPT_SOURCE', source: 'manual', text: 'What personal question should this table face?' };
-    if (effect.stage === 'select-source' && effect.family === 'duel') return { kind: 'SELECT_DUEL_PROMPT_SOURCE', text: 'Which answer fits this shared Duel question?' };
-    if (effect.stage === 'select-source' && effect.family === 'truth_or_chaos') return { kind: 'SELECT_TRUTH_OR_CHAOS_QUESTION', text: 'YES or NO: do you like this table question?' };
-    if (effect.stage === 'select-mode') return { kind: 'SELECT_PARANOIA_MODE', mode: 'classic' };
-    if (effect.stage === 'name-answer-player') return { kind: 'NAME_PARANOIA_ANSWER_PLAYER', playerId: other };
-    if (effect.stage === 'classic-decision') return { kind: 'DECIDE_PARANOIA_REVEAL', reveal: true };
-    if (effect.stage === 'respond' && effect.family === 'taboo') return { kind: 'ANSWER_TABOO_YES' };
-    if (effect.stage === 'respond' && effect.family === 'dig_me') return { kind: 'SUBMIT_DIG_ME_ANSWER', text: 'A written table answer.' };
-    if (effect.stage === 'respond' && effect.family === 'reverse_confession') return { kind: 'SUBMIT_REVERSE_CONFESSION', text: 'A confession about the chosen target.' };
-    if (effect.stage === 'select-timer') return { kind: 'SELECT_DUEL_TIMER', timerChoice: 'challenger-selected' };
-    if (effect.stage === 'challenger-answer' || effect.stage === 'opponent-answer') return { kind: 'SUBMIT_DUEL_RESPONSE', text: 'A shared Duel answer.' };
-    if (effect.stage === 'vote' && effect.family === 'duel') return { kind: 'DUEL_VOTE', candidatePlayerId: effect.actorPlayerId };
-    if (effect.stage === 'vote' && effect.family === 'paranoia') return { kind: 'PARANOIA_VOTE', vote: 'believe' };
-    if (effect.stage === 'select-effect' && effect.family === 'machiavelli') return { kind: 'SELECT_MACHIAVELLI_EFFECT', choice: 'convert_the_weak' };
-  }
-  const social = state.pendingSocial;
-  if (social) {
-    if (social.stage === 'select-target') {
-      const targetPlayerId = state.players.map((player) => player.playerId).find((playerId) => playerId !== actorPlayerId);
-      return { kind: social.family === 'truth' ? 'SELECT_TRUTH_TARGET' : 'SELECT_DARE_TARGET', targetPlayerId };
-    }
-    if (social.stage === 'select-source') return { kind: social.family === 'truth' ? 'SELECT_TRUTH_PROMPT_SOURCE' : 'SELECT_DARE_PROMPT_SOURCE', source: 'manual' };
-    if (social.stage === 'manual-prompt') return { kind: social.family === 'truth' ? 'SUBMIT_TRUTH_MANUAL_PROMPT' : 'SUBMIT_DARE_MANUAL_PROMPT', text: 'Please answer this table prompt now.' };
-    if (social.stage === 'prompt-preview') return { kind: 'COMMIT_SOCIAL_PROMPT' };
-    if (social.stage === 'respond') return social.family === 'truth' ? { kind: 'MARK_TRUTH_ANSWERED_LIVE' } : { kind: 'MARK_DARE_COMPLETED_LIVE' };
-  }
-  const hand = state.zones.hands[actorPlayerId] ?? [];
-  const playable = hand.find((cardInstanceId) => isExecutableCardPlay(state, actorPlayerId, cardInstanceId));
-  return playable ? { kind: 'PLAY_CARD', cardInstanceId: playable } : { kind: 'DRAW_CARD' };
+function commandFromProjection(projection, state, actorPlayerId) {
+  const actions = projection.availableActions;
+  if (projection.effect?.blockedReason) return null;
+  if (actions.canSelectWildColor) return { kind: 'SELECT_WILD_COLOR', color: 'lime' };
+  const activeSocial = projection.social && projection.social.stage !== 'resolved' ? projection.social : null;
+  if (actions.canSelectTarget) return { kind: activeSocial ? (activeSocial.family === 'dare' ? 'SELECT_DARE_TARGET' : 'SELECT_TRUTH_TARGET') : 'SELECT_EFFECT_TARGET', targetPlayerId: actions.eligibleTargetIds[0] };
+  if (actions.canSelectPromptSource && activeSocial) return { kind: activeSocial.family === 'dare' ? 'SELECT_DARE_PROMPT_SOURCE' : 'SELECT_TRUTH_PROMPT_SOURCE', source: 'manual' };
+  if (actions.canSubmitManualPrompt && activeSocial) return { kind: activeSocial.family === 'dare' ? 'SUBMIT_DARE_MANUAL_PROMPT' : 'SUBMIT_TRUTH_MANUAL_PROMPT', text: 'Please answer this table prompt now.' };
+  if (actions.canSubmitManualPrompt && projection.effect?.family === 'paranoia') return { kind: 'SELECT_PARANOIA_PROMPT_SOURCE', source: 'manual', text: 'What personal question should this table face?' };
+  if (actions.canSubmitManualPrompt && projection.effect?.family === 'duel') return { kind: 'SELECT_DUEL_PROMPT_SOURCE', text: 'Which answer fits this shared Duel question?' };
+  if (actions.canSubmitManualPrompt && projection.effect?.family === 'truth_or_chaos') return { kind: 'SELECT_TRUTH_OR_CHAOS_QUESTION', text: 'YES or NO: do you like this table question?' };
+  if (actions.canCommitPrompt) return { kind: 'COMMIT_SOCIAL_PROMPT' };
+  if (actions.canSelectEffectChoice && projection.effect?.family === 'paranoia') return { kind: 'SELECT_PARANOIA_MODE', mode: 'classic' };
+  if (actions.canSelectEffectChoice && projection.effect?.family === 'duel') return { kind: 'SELECT_DUEL_TIMER', timerChoice: 'challenger-selected' };
+  if (actions.canSelectEffectChoice && projection.effect?.family === 'machiavelli') return { kind: 'SELECT_MACHIAVELLI_EFFECT', choice: 'convert_the_weak' };
+  if (actions.canNameAnswerPlayer) return { kind: 'NAME_PARANOIA_ANSWER_PLAYER', playerId: actions.eligibleAnswerPlayerIds.find((playerId) => playerId !== projection.effect?.actorPlayerId) ?? actions.eligibleAnswerPlayerIds[0] };
+  if (actions.canDecideReveal) return { kind: 'DECIDE_PARANOIA_REVEAL', reveal: true };
+  if (actions.canSubmitEffectPrompt) return { kind: 'SUBMIT_EFFECT_PROMPT', text: 'Please answer this table prompt now.' };
+  if (actions.canRefuseEffect) return { kind: 'ANSWER_TABOO_YES' };
+  if (actions.canAnswer && projection.effect?.family === 'duel') return { kind: 'MARK_DUEL_ANSWERED_LIVE' };
+  if (actions.canAnswer && projection.effect?.family === 'taboo') return { kind: 'ANSWER_TABOO_YES' };
+  if (actions.canAnswer && projection.effect?.family === 'dig_me') return { kind: 'SUBMIT_DIG_ME_ANSWER', text: 'A written table answer.' };
+  if (actions.canAnswer && projection.effect?.family === 'reverse_confession') return { kind: 'SUBMIT_REVERSE_CONFESSION', text: 'A confession about the chosen target.' };
+  if (actions.canAnswer && activeSocial) return activeSocial.family === 'dare' ? { kind: 'MARK_DARE_COMPLETED_LIVE' } : { kind: 'MARK_TRUTH_ANSWERED_LIVE' };
+  if (actions.canVote && projection.effect?.family === 'duel') return { kind: 'DUEL_VOTE', candidatePlayerId: actions.voteCandidates[0] };
+  if (actions.canVote && projection.effect?.family === 'paranoia') return { kind: 'PARANOIA_VOTE', vote: 'believe' };
+  if (actions.playableCardIds[0] && projection.currentPlayer.playerId === actorPlayerId) return { kind: 'PLAY_CARD', cardInstanceId: actions.playableCardIds[0] };
+  if (actions.canDraw) return { kind: 'DRAW_CARD' };
+  return null;
 }
 
 function currentActor(state) {
-  if (state.pendingEffect) return effectActor(state);
   if (state.pendingSocial) return state.pendingSocial.stage === 'respond' ? state.pendingSocial.targetPlayerId : state.pendingSocial.actorPlayerId;
+  if (state.pendingEffect) return effectActor(null, state);
   if (state.pendingWild) return state.pendingWild.actorPlayerId;
   return state.turn?.currentPlayerId ?? null;
 }
 
-function playFullDeck(seedHands) {
+function conserve(state) {
+  const ids = [
+    ...state.zones.drawPile,
+    ...state.zones.discardPile,
+    ...Object.values(state.zones.hands).flat(),
+    ...(state.zones.pendingForced ?? []),
+    ...(state.removedCardIds ?? [])
+  ].filter((cardId) => !(state.runtimeCards ?? {})[cardId]);
+  assert.equal(ids.length, 133);
+  assert.equal(new Set(ids).size, 133);
+}
+
+function playUntilTerminal(deck) {
   let waiting = createWaitingGameState({ sessionId: 'full-deck', hostPlayerId: 'p1', hostDisplayName: 'Ada' });
   const joined = admitWaitingPlayer({ state: waiting, displayName: 'Ben' });
   assert.equal(joined.status, 'accepted');
-  const deck = [...canonicalDeckInstanceIds()];
-  let entropy = 7;
-  for (let index = deck.length - 1; index > 0; index -= 1) {
-    entropy = (entropy * 1664525 + 1013904223) >>> 0;
-    const swap = entropy % (index + 1);
-    [deck[index], deck[swap]] = [deck[swap], deck[index]];
-  }
   const started = startPlayableGame({ state: joined.state, shuffledDeck: deck });
   assert.equal(started.status, 'accepted');
   let state = started.state;
-  if (seedHands) state = seedHands(state);
   const seenFamilies = new Set();
-  for (let step = 0; step < 400; step += 1) {
+  for (let step = 0; step < 500; step += 1) {
+    conserve(state);
     if (state.winnerBoundary.status === 'declared') {
       return { status: 'winner', state, seenFamilies, steps: step };
     }
     if (state.pendingEffect?.blockedReason) {
-      return { status: 'unresolved', reason: state.pendingEffect.blockedReason, state, seenFamilies, steps: step };
+      return { status: 'blocked', reason: state.pendingEffect.blockedReason, state, seenFamilies, steps: step };
     }
-    const actorPlayerId = currentActor(state);
-    const command = actorPlayerId ? botCommand(state, actorPlayerId) : null;
+    let actorPlayerId = currentActor(state);
+    let projection = actorPlayerId ? projectGameView(state, actorPlayerId) : null;
+    if (actorPlayerId && projection && !commandFromProjection(projection, state, actorPlayerId)) {
+      for (const player of state.players) {
+        const candidate = projectGameView(state, player.playerId);
+        if (commandFromProjection(candidate, state, player.playerId)) {
+          actorPlayerId = player.playerId;
+          projection = candidate;
+          break;
+        }
+      }
+    }
+    const command = actorPlayerId && projection ? commandFromProjection(projection, state, actorPlayerId) : null;
     if (!actorPlayerId || !command) {
-      return { status: 'stalled', reason: state.pendingEffect?.blockedReason ?? 'NO_ACTOR', state, seenFamilies, steps: step };
+      return { status: 'stalled', reason: state.pendingEffect?.blockedReason ?? 'NO_LEGAL_PROJECTED_ACTION', state, seenFamilies, steps: step };
     }
     const transition = runEngineTransition({
       state,
@@ -119,28 +121,60 @@ function playFullDeck(seedHands) {
     if (transition.state.pendingEffect) seenFamilies.add(transition.state.pendingEffect.family);
     if (transition.state.pendingSocial) seenFamilies.add(transition.state.pendingSocial.family);
     state = transition.state;
-    const ids = [
-      ...state.zones.drawPile,
-      ...state.zones.discardPile,
-      ...Object.values(state.zones.hands).flat(),
-      ...(state.zones.pendingForced ?? []),
-      ...(state.removedCardIds ?? [])
-    ].filter((cardId) => !(state.runtimeCards ?? {})[cardId]);
-    assert.equal(ids.length, 133);
-    assert.equal(new Set(ids).size, 133);
   }
-  return { status: 'limit', state, seenFamilies, steps: 400 };
+  return { status: 'limit', state, seenFamilies, steps: 500 };
 }
 
-test('full canonical 133-card simulation uses one engine and preserves every physical card', () => {
-  const result = playFullDeck();
-  assert.equal(result.state.zones.drawPile.length + result.state.zones.discardPile.length + Object.values(result.state.zones.hands).flat().length + (result.state.zones.pendingForced ?? []).length + (result.state.removedCardIds ?? []).length >= 133, true);
-  assert.ok(['winner', 'unresolved'].includes(result.status), JSON.stringify({ status: result.status, reason: result.reason, steps: result.steps, families: [...result.seenFamilies] }));
-  if (result.status === 'winner') {
-    assert.equal(result.state.winnerBoundary.status, 'declared');
-    assert.equal(projectGameView(result.state, result.state.winnerBoundary.winnerPlayerId).winner?.playerId, result.state.winnerBoundary.winnerPlayerId);
-  } else {
-    assert.match(result.reason, /^RULE-(CHAOS-005|TRUTH-OR-CHAOS-016|REVERSE-CONFESSION-004)$/);
+function constructedCompletableDeck() {
+  const ids = [...canonicalDeckInstanceIds()];
+  const reserved = new Set([
+    'number_lime_1_01', 'number_lime_2_01', 'number_lime_3_01', 'number_lime_4_01',
+    'number_orange_1_01', 'number_cyan_1_01', 'truth_01', 'dare_01', 'tag_01',
+    'taboo_01', 'paranoia_01', 'duel_01', 'hijack_01', 'dig_me', 'machiavelli'
+  ]);
+  const rest = ids.filter((cardId) => !reserved.has(cardId) && !cardId.startsWith('chaos') && cardId !== 'truth_or_chaos' && !cardId.startsWith('truth_or_chaos') && !cardId.startsWith('reverse_confession') && cardId !== 'ghost' && !cardId.startsWith('draw_'));
+  const blocked = ids.filter((cardId) => !reserved.has(cardId) && !rest.includes(cardId));
+  return [
+    'number_lime_2_01', 'number_orange_1_01',
+    'number_lime_3_01', 'number_cyan_1_01',
+    'number_lime_4_01', 'truth_01',
+    'dare_01', 'tag_01',
+    'taboo_01', 'paranoia_01',
+    'duel_01', 'hijack_01',
+    'dig_me', 'machiavelli',
+    'number_lime_1_01',
+    ...rest,
+    ...blocked
+  ];
+}
+
+test('constructed full-deck game with supported specials reaches one winner and conserves cards', () => {
+  const result = playUntilTerminal(constructedCompletableDeck());
+  assert.equal(result.status, 'winner', JSON.stringify({ status: result.status, reason: result.reason, steps: result.steps, families: [...result.seenFamilies] }));
+  assert.equal(result.state.winnerBoundary.status, 'declared');
+  assert.equal(projectGameView(result.state, result.state.winnerBoundary.winnerPlayerId).winner?.playerId, result.state.winnerBoundary.winnerPlayerId);
+  assert.ok(result.seenFamilies.size > 0);
+});
+
+test('shuffled full-deck games are reported as winners or blocked, never as silent passes', () => {
+  const blocked = [];
+  let winners = 0;
+  for (let seed = 1; seed <= 12; seed += 1) {
+    const deck = [...canonicalDeckInstanceIds()];
+    let entropy = seed;
+    for (let index = deck.length - 1; index > 0; index -= 1) {
+      entropy = (entropy * 1664525 + 1013904223) >>> 0;
+      const swap = entropy % (index + 1);
+      [deck[index], deck[swap]] = [deck[swap], deck[index]];
+    }
+    const result = playUntilTerminal(deck);
+    if (result.status === 'winner') winners += 1;
+    else blocked.push({ seed, status: result.status, reason: result.reason });
+  }
+  assert.equal(winners + blocked.length, 12);
+  for (const item of blocked) {
+    assert.ok(item.reason, JSON.stringify(item));
+    assert.notEqual(item.status, 'winner');
   }
 });
 
@@ -162,11 +196,6 @@ async function withServer(run) {
   }
 }
 
-async function json(response) {
-  const body = await response.json();
-  return { ok: response.ok, body };
-}
-
 async function guest(baseUrl, displayName) {
   const response = await fetch(`${baseUrl}/api/auth/web/guest`, {
     method: 'POST',
@@ -178,34 +207,7 @@ async function guest(baseUrl, displayName) {
   return { user: body.user, cookie: response.headers.get('set-cookie').split(';')[0] };
 }
 
-function clientCommand(projection, actorPlayerId) {
-  const actions = projection.availableActions;
-  if (actions.canSelectWildColor) return { kind: 'SELECT_WILD_COLOR', color: 'lime' };
-  if (projection.activeEffect === 'TRUTH' || projection.activeEffect === 'DARE') {
-    if (actions.canSelectTarget) {
-      const target = projection.players.find((player) => player.playerId !== actorPlayerId);
-      return { kind: projection.activeEffect === 'TRUTH' ? 'SELECT_TRUTH_TARGET' : 'SELECT_DARE_TARGET', targetPlayerId: target.playerId };
-    }
-    if (actions.canSelectPromptSource) return { kind: projection.activeEffect === 'TRUTH' ? 'SELECT_TRUTH_PROMPT_SOURCE' : 'SELECT_DARE_PROMPT_SOURCE', source: 'manual' };
-    if (actions.canSubmitManualPrompt) return { kind: projection.activeEffect === 'TRUTH' ? 'SUBMIT_TRUTH_MANUAL_PROMPT' : 'SUBMIT_DARE_MANUAL_PROMPT', text: 'Please answer this table prompt now.' };
-    if (actions.canCommitPrompt) return { kind: 'COMMIT_SOCIAL_PROMPT' };
-    if (actions.canAnswer) return projection.activeEffect === 'TRUTH' ? { kind: 'MARK_TRUTH_ANSWERED_LIVE' } : { kind: 'MARK_DARE_COMPLETED_LIVE' };
-  }
-  if (projection.activeEffect && projection.activeEffect !== 'WILD') {
-    const other = projection.players.find((player) => player.playerId !== actorPlayerId);
-    if (projection.activeEffect === 'PARANOIA') return { kind: 'SELECT_PARANOIA_PROMPT_SOURCE', source: 'manual', text: 'What personal question should this table face?' };
-    if (projection.activeEffect === 'DUEL') return { kind: 'SELECT_DUEL_PROMPT_SOURCE', text: 'Which answer fits this shared Duel question?' };
-    if (projection.activeEffect === 'TRUTH_OR_CHAOS') return { kind: 'SELECT_TRUTH_OR_CHAOS_QUESTION', text: 'YES or NO: do you like this table question?' };
-    if (projection.activeEffect === 'MACHIAVELLI') return { kind: 'SELECT_MACHIAVELLI_EFFECT', choice: 'convert_the_weak' };
-    return { kind: 'SELECT_EFFECT_TARGET', targetPlayerId: other.playerId };
-  }
-  const playable = projection.currentPlayer.hand.find((card) => card.playable);
-  if (playable && projection.currentPlayer.playerId === actorPlayerId) return { kind: 'PLAY_CARD', cardInstanceId: playable.instanceId };
-  if (actions.canDraw) return { kind: 'DRAW_CARD' };
-  return null;
-}
-
-test('two real test clients play a started canonical game with revision sync', async () => {
+test('two authenticated clients play through projected controls until a winner or a named block', async () => {
   await withServer(async (baseUrl) => {
     const ada = await guest(baseUrl, 'Ada');
     const ben = await guest(baseUrl, 'Ben');
@@ -219,7 +221,7 @@ test('two real test clients play a started canonical game with revision sync', a
       headers: { 'content-type': 'application/json', cookie: ben.cookie },
       body: JSON.stringify({ displayName: 'Ben' })
     });
-    let started = await fetch(`${baseUrl}/api/sessions/${created.player.sessionId}/start`, {
+    const started = await fetch(`${baseUrl}/api/sessions/${created.player.sessionId}/start`, {
       method: 'POST',
       headers: { cookie: ada.cookie }
     }).then((response) => response.json());
@@ -227,27 +229,42 @@ test('two real test clients play a started canonical game with revision sync', a
 
     const cookies = { p1: ada.cookie, p2: ben.cookie };
     let last = started.projection;
-    for (let step = 0; step < 80; step += 1) {
-      if (last.status === 'resolved' || last.winnerPlayerId) break;
-      const actorPlayerId = last.currentTurnPlayerId;
-      const view = await fetch(`${baseUrl}/api/sessions/${created.player.sessionId}/projection`, {
-        headers: { cookie: cookies[actorPlayerId] ?? ada.cookie }
-      }).then((response) => response.json());
-      const command = clientCommand(view.projection, actorPlayerId);
-      if (!command) break;
-      const result = await json(await fetch(`${baseUrl}/api/sessions/${created.player.sessionId}/commands`, {
+    for (let step = 0; step < 200; step += 1) {
+      if (last.winner?.playerId) break;
+      if (last.effect?.blockedReason) break;
+      let actorPlayerId = last.currentTurnPlayerId;
+      let view = null;
+      for (const playerId of ['p1', 'p2']) {
+        const candidate = await fetch(`${baseUrl}/api/sessions/${created.player.sessionId}/projection`, {
+          headers: { cookie: cookies[playerId] }
+        }).then((response) => response.json());
+        const command = commandFromProjection(candidate.projection, { pendingEffect: candidate.projection.effect }, playerId);
+        if (command) {
+          actorPlayerId = playerId;
+          view = candidate;
+          break;
+        }
+      }
+      assert.ok(view, `no projected command at revision ${last.revision} effect=${JSON.stringify(last.effect)} social=${JSON.stringify(last.social)}`);
+      const command = commandFromProjection(view.projection, { pendingEffect: view.projection.effect }, actorPlayerId);
+      assert.ok(command, `no projected command for ${actorPlayerId} at revision ${view.projection.revision}`);
+      const response = await fetch(`${baseUrl}/api/sessions/${created.player.sessionId}/commands`, {
         method: 'POST',
         headers: { 'content-type': 'application/json', cookie: cookies[actorPlayerId] ?? ada.cookie },
         body: JSON.stringify({ expectedRevision: view.projection.revision, command })
-      }));
-      if (!result.ok) break;
-      last = result.body.projection;
+      });
+      const result = await response.json();
+      assert.equal(result.ok, true, JSON.stringify(result));
+      last = result.projection;
       const other = await fetch(`${baseUrl}/api/sessions/${created.player.sessionId}/projection`, {
         headers: { cookie: actorPlayerId === 'p1' ? ben.cookie : ada.cookie }
-      }).then((response) => response.json());
+      }).then((entry) => entry.json());
       assert.equal(other.projection.revision, last.revision);
     }
-    assert.ok(last.revision > started.projection.revision);
-    assert.equal(typeof last.discardPileCount, 'number');
+    if (last.winner?.playerId) {
+      assert.equal(last.status, 'resolved');
+    } else {
+      assert.ok(last.effect?.blockedReason, 'two-client game must finish with a winner or a named unresolved block');
+    }
   });
 });

@@ -155,6 +155,12 @@ export interface CanonicalGameState {
   readonly removedCardIds?: readonly CardInstanceId[];
   readonly convertedSkipToDraw?: boolean;
   readonly chaosReverseActive?: boolean;
+  readonly lastDuelResult?: {
+    readonly challengerPlayerId: PlayerId;
+    readonly opponentPlayerId: PlayerId | null;
+    readonly winnerPlayerId: PlayerId | null;
+    readonly outcome: 'unique-top' | 'tie' | 'no-voters' | 'two-player';
+  } | null;
 }
 
 export interface CanonicalPendingEffect {

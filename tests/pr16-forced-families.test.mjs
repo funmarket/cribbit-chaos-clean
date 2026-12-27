@@ -79,11 +79,16 @@ test('a player with no legal hand play can draw and resolve TAG, Hijack, Taboo, 
   const duelSource = apply(duel.state, 'p1', { kind: 'SELECT_DUEL_PROMPT_SOURCE', text: 'Which answer fits this shared Duel question?' });
   const duelTarget = apply(duelSource.state, 'p1', { kind: 'SELECT_EFFECT_TARGET', targetPlayerId: 'p2' });
   const duelTimer = apply(duelTarget.state, 'p1', { kind: 'SELECT_DUEL_TIMER', timerChoice: 'challenger-selected' });
-  const duelA = apply(duelTimer.state, 'p1', { kind: 'SUBMIT_DUEL_RESPONSE', text: 'Challenger answer.' });
-  const duelB = apply(duelA.state, 'p2', { kind: 'SUBMIT_DUEL_RESPONSE', text: 'Opponent answer.' });
+  const duelA = apply(duelTimer.state, 'p1', { kind: 'MARK_DUEL_ANSWERED_LIVE' });
+  const duelB = apply(duelA.state, 'p2', { kind: 'MARK_DUEL_ANSWERED_LIVE' });
+  const badVote = apply(duelB.state, 'p3', { kind: 'DUEL_VOTE', candidatePlayerId: 'p3' });
+  assert.equal(badVote.status, 'rejected');
+  assert.equal(badVote.reason, 'INVALID_DUEL_CANDIDATE');
   const duelVote = apply(duelB.state, 'p3', { kind: 'DUEL_VOTE', candidatePlayerId: 'p1' });
   assert.equal(duelVote.status, 'accepted');
   assert.equal(duelVote.state.pendingEffect, null);
+  assert.equal(duelVote.state.lastDuelResult?.winnerPlayerId, 'p1');
+  assert.equal(duelVote.state.winnerBoundary.status === 'declared', false);
 
   const paranoia = draw(table('paranoia_01'));
   const paranoiaSource = apply(paranoia.state, 'p1', { kind: 'SELECT_PARANOIA_PROMPT_SOURCE', source: 'manual', text: 'What personal question should this table face?' });
@@ -111,6 +116,20 @@ test('Chaos, Truth or Chaos and Reverse Confession stop at the unresolved rule i
   const prompt = apply(target.state, 'p1', { kind: 'SUBMIT_EFFECT_PROMPT', text: 'Give one confession about yourself.' });
   const given = apply(prompt.state, 'p2', { kind: 'SUBMIT_REVERSE_CONFESSION', text: 'A confession about the chosen target.' });
   assert.equal(given.state.pendingEffect?.blockedReason, 'RULE-REVERSE-CONFESSION-004');
+});
+
+test('TAG and Duel projections expose authorized controls only to the acting player', () => {
+  const tag = draw(table('tag_01'));
+  const actor = projectGameView(tag.state, 'p1');
+  const other = projectGameView(tag.state, 'p2');
+  assert.equal(actor.activeEffect, 'TAG');
+  assert.equal(actor.availableActions.canSelectTarget, true);
+  assert.equal(actor.availableActions.canSelectEffectTarget, true);
+  assert.equal(other.availableActions.canSelectTarget, false);
+  assert.equal(other.availableActions.canSelectEffectTarget, false);
+  const duel = draw(table('duel_01'));
+  assert.equal(projectGameView(duel.state, 'p1').availableActions.canSelectPromptSource, true);
+  assert.equal(projectGameView(duel.state, 'p2').availableActions.canSelectPromptSource, false);
 });
 
 test('Web and Telegram projections keep Pass available when the penalty draw starts with Paranoia', () => {

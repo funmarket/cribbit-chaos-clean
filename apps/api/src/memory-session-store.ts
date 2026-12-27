@@ -87,7 +87,10 @@ export function createMemorySessionStore() {
     async joinSession(input: { readonly sessionId: string; readonly principalId: string; readonly displayName: string }): Promise<SessionStoreResult<CreatedSessionRecord>> {
       const session = sessions.get(input.sessionId);
       if (!session) return { status: 'rejected', reason: 'SESSION_NOT_FOUND' };
-      if (session.members.some((entry) => entry.principalId === input.principalId)) return { status: 'rejected', reason: 'PLAYER_ALREADY_JOINED' };
+      const existing = session.members.find((entry) => entry.principalId === input.principalId);
+      if (existing) {
+        return { status: 'accepted', value: { sessionId: input.sessionId, playerId: existing.playerId, projection: projectGameView(session.state, existing.playerId) } };
+      }
       const added = admitWaitingPlayer({ state: session.state, displayName: input.displayName });
       if (added.status === 'rejected') return { status: 'rejected', reason: added.reason };
       session.state = added.state;

@@ -351,6 +351,8 @@ export function selectDuelTimer(state: CanonicalGameState, actorPlayerId: Player
   if (!effect || effect.family !== 'duel' || effect.stage !== 'select-timer') return { status: 'rejected' as const, reason: 'DUEL_TIMER_NOT_OPEN' };
   if (effect.actorPlayerId !== actorPlayerId) return { status: 'rejected' as const, reason: 'NOT_EFFECT_ACTOR' };
   if (!timerChoice.trim()) return { status: 'rejected' as const, reason: 'DUEL_TIMER_REQUIRED' };
+  // RULE-DUEL-003 locks challenger selection, but no approved duration catalogue exists.
+  // Do not invent seconds or a fake countdown. Record the challenger choice and continue.
   return { status: 'accepted' as const, state: openEffect(state, { ...effect, mode: timerChoice.trim(), stage: 'challenger-answer' }) };
 }
 
@@ -362,23 +364,72 @@ export function answerDuel(state: CanonicalGameState, actorPlayerId: PlayerId, t
     return { status: 'accepted' as const, state: openEffect(state, { ...effect, answers: { ...effect.answers, [actorPlayerId]: text.trim() }, stage: 'opponent-answer' }) };
   }
   if (effect.stage === 'opponent-answer' && effect.targetPlayerId === actorPlayerId) {
-    const answers = { ...effect.answers, [actorPlayerId]: text.trim() };
-    const voters = state.players.map((player) => player.playerId).filter((playerId) => playerId !== effect.actorPlayerId && playerId !== effect.targetPlayerId);
-    if (voters.length === 0) return { status: 'accepted' as const, state: finishPendingEffect({ ...state, pendingEffect: { ...effect, answers } }, effect.actorPlayerId) };
-    return { status: 'accepted' as const, state: openEffect(state, { ...effect, answers, stage: 'vote' }) };
+    return finishDuelAnswers(state, effect, { ...effect.answers, [actorPlayerId]: text.trim() });
   }
   return { status: 'rejected' as const, reason: 'DUEL_ANSWER_NOT_OPEN' };
+}
+
+export function markDuelAnsweredLive(state: CanonicalGameState, actorPlayerId: PlayerId) {
+  const effect = state.pendingEffect;
+  if (!effect || effect.family !== 'duel') return { status: 'rejected' as const, reason: 'DUEL_NOT_ACTIVE' };
+  if (effect.stage === 'challenger-answer' && effect.actorPlayerId === actorPlayerId) {
+    return { status: 'accepted' as const, state: openEffect(state, { ...effect, answers: { ...effect.answers, [actorPlayerId]: 'answered-live' }, stage: 'opponent-answer' }) };
+  }
+  if (effect.stage === 'opponent-answer' && effect.targetPlayerId === actorPlayerId) {
+    return finishDuelAnswers(state, effect, { ...effect.answers, [actorPlayerId]: 'answered-live' });
+  }
+  return { status: 'rejected' as const, reason: 'DUEL_ANSWER_NOT_OPEN' };
+}
+
+function finishDuelAnswers(state: CanonicalGameState, effect: CanonicalPendingEffect, answers: Readonly<Record<PlayerId, string>>) {
+  const voters = state.players.map((player) => player.playerId).filter((playerId) => playerId !== effect.actorPlayerId && playerId !== effect.targetPlayerId);
+  const answered = { ...state, pendingEffect: { ...effect, answers } };
+  if (voters.length === 0) {
+    return {
+      status: 'accepted' as const,
+      state: finishPendingEffect({
+        ...answered,
+        lastDuelResult: {
+          challengerPlayerId: effect.actorPlayerId,
+          opponentPlayerId: effect.targetPlayerId,
+          winnerPlayerId: null,
+          outcome: state.players.length === 2 ? 'two-player' : 'no-voters'
+        }
+      }, effect.actorPlayerId)
+    };
+  }
+  return { status: 'accepted' as const, state: openEffect(answered, { ...effect, answers, stage: 'vote' }) };
 }
 
 export function voteDuel(state: CanonicalGameState, actorPlayerId: PlayerId, candidatePlayerId: PlayerId) {
   const effect = state.pendingEffect;
   if (!effect || effect.family !== 'duel' || effect.stage !== 'vote') return { status: 'rejected' as const, reason: 'DUEL_VOTE_NOT_OPEN' };
   if (actorPlayerId === effect.actorPlayerId || actorPlayerId === effect.targetPlayerId) return { status: 'rejected' as const, reason: 'DUELIST_CANNOT_VOTE' };
+  if (!state.players.some((player) => player.playerId === actorPlayerId)) return { status: 'rejected' as const, reason: 'NOT_ELIGIBLE_VOTER' };
+  if (candidatePlayerId !== effect.actorPlayerId && candidatePlayerId !== effect.targetPlayerId) {
+    return { status: 'rejected' as const, reason: 'INVALID_DUEL_CANDIDATE' };
+  }
   if (effect.votes[actorPlayerId]) return { status: 'rejected' as const, reason: 'DUPLICATE_VOTE' };
   const votes = { ...effect.votes, [actorPlayerId]: candidatePlayerId };
   const voters = state.players.map((player) => player.playerId).filter((playerId) => playerId !== effect.actorPlayerId && playerId !== effect.targetPlayerId);
   if (voters.some((playerId) => !votes[playerId])) return { status: 'accepted' as const, state: { ...state, pendingEffect: { ...effect, votes } } };
-  return { status: 'accepted' as const, state: finishPendingEffect({ ...state, pendingEffect: { ...effect, votes } }, effect.actorPlayerId) };
+  const tallies = new Map<string, number>();
+  for (const candidate of Object.values(votes)) tallies.set(candidate, (tallies.get(candidate) ?? 0) + 1);
+  const ranked = [...tallies.entries()].sort((left, right) => right[1] - left[1]);
+  const uniqueTop = ranked.length > 0 && (ranked.length === 1 || ranked[0][1] > ranked[1][1]);
+  return {
+    status: 'accepted' as const,
+    state: finishPendingEffect({
+      ...state,
+      pendingEffect: { ...effect, votes },
+      lastDuelResult: {
+        challengerPlayerId: effect.actorPlayerId,
+        opponentPlayerId: effect.targetPlayerId,
+        winnerPlayerId: uniqueTop ? ranked[0][0] : null,
+        outcome: uniqueTop ? 'unique-top' : 'tie'
+      }
+    }, effect.actorPlayerId)
+  };
 }
 
 export function selectMachiavelliEffect(state: CanonicalGameState, actorPlayerId: PlayerId, choice: string, entropy: number) {

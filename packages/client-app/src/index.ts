@@ -26,6 +26,20 @@ function normalizeApiBaseUrl(apiBaseUrl: string | undefined): string | undefined
   return `${normalizedApiBaseUrl}/api`;
 }
 
+function activeSocial(projection: GameViewProjection | null | undefined): GameViewProjection['social'] {
+  return projection?.social && projection.social.stage !== 'resolved' ? projection.social : null;
+}
+
+function roomFromLocation(): string | null {
+  const match = window.location.hash.match(/(?:^|[&#])room=([A-Za-z0-9_-]+)/);
+  return match?.[1] ?? null;
+}
+
+function rememberRoom(sessionId: string): void {
+  const next = `#room=${encodeURIComponent(sessionId)}`;
+  if (window.location.hash !== next) window.location.hash = next;
+}
+
 function errorText(error: unknown): string {
   if (error instanceof CribbitApiError) {
     if (error.code === 'SESSION_NOT_FOUND') return 'Room not found. Check the room code and try again.';
@@ -71,6 +85,7 @@ export function bootstrap(root: HTMLElement, platform: PlatformAdapter, options:
       const projection = await api.getProjection(state.player.sessionId);
       if (state.projection?.revision === projection.revision && state.error === null) return;
       setState({ projection, error: null });
+      if (projection.status === 'active' || projection.status === 'resolved') openWebGameView();
     } catch (error) {
       setState({ error: errorText(error) });
     }
@@ -98,6 +113,7 @@ export function bootstrap(root: HTMLElement, platform: PlatformAdapter, options:
       else await api.ensureWebGuest({ displayName });
       const result = await api.createSession({ displayName });
       state = { player: result.player, projection: result.projection, busy: false, error: null };
+      rememberRoom(result.player.sessionId);
       ensurePolling();
       updatePresentation();
     });
@@ -109,8 +125,10 @@ export function bootstrap(root: HTMLElement, platform: PlatformAdapter, options:
       else await api.ensureWebGuest({ displayName });
       const result = await api.joinSession({ sessionId, displayName });
       state = { player: result.player, projection: result.projection, busy: false, error: null };
+      rememberRoom(result.player.sessionId);
       ensurePolling();
       updatePresentation();
+      if (result.projection.status === 'active' || result.projection.status === 'resolved') openWebGameView();
     });
   };
 
@@ -174,6 +192,41 @@ export function bootstrap(root: HTMLElement, platform: PlatformAdapter, options:
       if (!result.ok) throw new Error(result.reason ?? result.code);
       setState({ projection: result.projection });
     });
+  };
+
+  const submitProjectedText = (text: string): void => {
+    const projection = state.projection;
+    if (!projection || !text) return;
+    if (projection.availableActions.canSubmitManualPrompt && activeSocial(projection)?.family) {
+      executeProjectedCommand({ kind: activeSocial(projection)?.family === 'dare' ? 'SUBMIT_DARE_MANUAL_PROMPT' : 'SUBMIT_TRUTH_MANUAL_PROMPT', text });
+      return;
+    }
+    if (projection.effect?.family === 'paranoia' && projection.availableActions.canSubmitManualPrompt) {
+      executeProjectedCommand({ kind: 'SELECT_PARANOIA_PROMPT_SOURCE', source: 'manual', text });
+      return;
+    }
+    if (projection.effect?.family === 'duel' && projection.availableActions.canSubmitManualPrompt) {
+      executeProjectedCommand({ kind: 'SELECT_DUEL_PROMPT_SOURCE', text });
+      return;
+    }
+    if (projection.effect?.family === 'truth_or_chaos' && projection.availableActions.canSubmitManualPrompt) {
+      executeProjectedCommand({ kind: 'SELECT_TRUTH_OR_CHAOS_QUESTION', text });
+      return;
+    }
+    if (projection.availableActions.canSubmitEffectPrompt) {
+      executeProjectedCommand({ kind: 'SUBMIT_EFFECT_PROMPT', text });
+      return;
+    }
+    if (projection.effect?.family === 'taboo' && projection.availableActions.canAnswerEffect) {
+      executeProjectedCommand({ kind: text.trim().toUpperCase() === 'YES' ? 'ANSWER_TABOO_YES' : 'REFUSE_TABOO' });
+      return;
+    }
+    if (projection.effect?.family === 'dig_me') executeProjectedCommand({ kind: 'SUBMIT_DIG_ME_ANSWER', text });
+    else if (projection.effect?.family === 'reverse_confession') executeProjectedCommand({ kind: 'SUBMIT_REVERSE_CONFESSION', text });
+    else if (projection.effect?.family === 'duel') executeProjectedCommand({ kind: 'SUBMIT_DUEL_RESPONSE', text });
+    else if (projection.effect?.family === 'paranoia') executeProjectedCommand({ kind: 'SUBMIT_PARANOIA_RESPONSE', text });
+    else     if (activeSocial(projection)?.family === 'truth') executeProjectedCommand({ kind: 'SUBMIT_TRUTH_ANSWER', mode: 'type', text });
+    else if (activeSocial(projection)?.family === 'dare') executeProjectedCommand({ kind: 'SUBMIT_DARE_RESPONSE', mode: 'type', text });
   };
 
   const executeProjectedCommand = (command: { readonly kind: string; readonly [key: string]: unknown }): void => {
@@ -269,18 +322,70 @@ export function bootstrap(root: HTMLElement, platform: PlatformAdapter, options:
       }
       if (action === 'select-social-target') {
         const targetPlayerId = target.closest<HTMLElement>('[data-target-player-id]')?.dataset.targetPlayerId;
-        const family = state.projection?.social?.family;
+        const family = activeSocial(state.projection)?.family;
         if (targetPlayerId && family) {
           event.preventDefault();
           executeProjectedCommand({ kind: family === 'dare' ? 'SELECT_DARE_TARGET' : 'SELECT_TRUTH_TARGET', targetPlayerId });
+        } else if (targetPlayerId && state.projection?.availableActions.canSelectEffectTarget) {
+          event.preventDefault();
+          executeProjectedCommand({ kind: 'SELECT_EFFECT_TARGET', targetPlayerId });
         }
       }
       if (action === 'select-prompt-source') {
         const source = target.closest<HTMLElement>('[data-prompt-source]')?.dataset.promptSource;
-        const family = state.projection?.social?.family;
+        const family = activeSocial(state.projection)?.family;
         if ((source === 'manual' || source === 'roulette') && family) {
           event.preventDefault();
           executeProjectedCommand({ kind: family === 'dare' ? 'SELECT_DARE_PROMPT_SOURCE' : 'SELECT_TRUTH_PROMPT_SOURCE', source });
+        } else if (source === 'manual' && state.projection?.effect?.family === 'paranoia') {
+          event.preventDefault();
+          executeProjectedCommand({ kind: 'SELECT_PARANOIA_PROMPT_SOURCE', source: 'manual', text: 'What personal question should this table face?' });
+        } else if (source === 'manual' && state.projection?.effect?.family === 'duel') {
+          event.preventDefault();
+          executeProjectedCommand({ kind: 'SELECT_DUEL_PROMPT_SOURCE', text: 'Which answer fits this shared Duel question?' });
+        }
+      }
+      if (action === 'select-effect-choice') {
+        const choice = target.closest<HTMLElement>('[data-effect-choice]')?.dataset.effectChoice;
+        const family = state.projection?.effect?.family;
+        if (choice && family === 'paranoia') {
+          event.preventDefault();
+          executeProjectedCommand({ kind: 'SELECT_PARANOIA_MODE', mode: choice === 'stranger' ? 'stranger' : 'classic' });
+        } else if (choice && family === 'machiavelli') {
+          event.preventDefault();
+          executeProjectedCommand({ kind: 'SELECT_MACHIAVELLI_EFFECT', choice });
+        } else if (choice && family === 'duel') {
+          event.preventDefault();
+          executeProjectedCommand({ kind: 'SELECT_DUEL_TIMER', timerChoice: choice });
+        }
+      }
+      if (action === 'name-answer-player') {
+        const namedPlayerId = target.closest<HTMLElement>('[data-player-id]')?.dataset.playerId;
+        if (namedPlayerId) {
+          event.preventDefault();
+          executeProjectedCommand({ kind: 'NAME_PARANOIA_ANSWER_PLAYER', playerId: namedPlayerId });
+        }
+      }
+      if (action === 'decide-reveal') {
+        event.preventDefault();
+        executeProjectedCommand({ kind: 'DECIDE_PARANOIA_REVEAL', reveal: target.closest<HTMLElement>('[data-reveal]')?.dataset.reveal === 'true' });
+      }
+      if (action === 'answer-taboo-yes') {
+        event.preventDefault();
+        executeProjectedCommand({ kind: 'ANSWER_TABOO_YES' });
+      }
+      if (action === 'refuse-taboo') {
+        event.preventDefault();
+        executeProjectedCommand({ kind: 'REFUSE_TABOO' });
+      }
+      if (action === 'cast-vote') {
+        const candidate = target.closest<HTMLElement>('[data-vote-candidate]')?.dataset.voteCandidate;
+        if (candidate && state.projection?.effect?.family === 'duel') {
+          event.preventDefault();
+          executeProjectedCommand({ kind: 'DUEL_VOTE', candidatePlayerId: candidate });
+        } else if (candidate === 'believe' || candidate === 'lying') {
+          event.preventDefault();
+          executeProjectedCommand({ kind: 'PARANOIA_VOTE', vote: candidate });
         }
       }
       if (action === 'commit-social-prompt') {
@@ -289,7 +394,7 @@ export function bootstrap(root: HTMLElement, platform: PlatformAdapter, options:
       }
       if (action === 'safety-pass' && state.projection?.availableActions.canPass) {
         event.preventDefault();
-        executeProjectedCommand({ kind: state.projection.social?.family === 'dare' ? 'PASS_DARE' : 'PASS_TRUTH' });
+        executeProjectedCommand({ kind: activeSocial(state.projection)?.family === 'dare' ? 'PASS_DARE' : 'PASS_TRUTH' });
       }
       if (action === 'safety-rewind' && state.projection?.availableActions.canRewind) {
         event.preventDefault();
@@ -308,7 +413,8 @@ export function bootstrap(root: HTMLElement, platform: PlatformAdapter, options:
       }
       if (action === 'answer-live' && state.projection?.availableActions.canAnswer) {
         event.preventDefault();
-        executeProjectedCommand({ kind: state.projection.social?.family === 'dare' ? 'MARK_DARE_COMPLETED_LIVE' : 'MARK_TRUTH_ANSWERED_LIVE' });
+        if (state.projection.effect?.family === 'duel') executeProjectedCommand({ kind: 'MARK_DUEL_ANSWERED_LIVE' });
+        else executeProjectedCommand({ kind: activeSocial(state.projection)?.family === 'dare' ? 'MARK_DARE_COMPLETED_LIVE' : 'MARK_TRUTH_ANSWERED_LIVE' });
       }
     };
 
@@ -326,6 +432,12 @@ export function bootstrap(root: HTMLElement, platform: PlatformAdapter, options:
         event.preventDefault();
         const session = readJoinSession();
         if (session) joinSession(session, readJoinName());
+        return;
+      }
+      if (form.matches('[data-effect-form]')) {
+        event.preventDefault();
+        const text = form.querySelector<HTMLInputElement>('[name="text"]')?.value.trim() ?? '';
+        submitProjectedText(text);
       }
     };
 
@@ -420,16 +532,43 @@ export function bootstrap(root: HTMLElement, platform: PlatformAdapter, options:
       onPlay: playCard,
       onSelectWildColor: selectWildColor,
       onProjectedAction: (action, dataset) => {
-        const family = state.projection?.social?.family;
+        const family = activeSocial(state.projection)?.family;
         if (action === 'select-social-target' && dataset.targetPlayerId && family) {
           executeProjectedCommand({ kind: family === 'dare' ? 'SELECT_DARE_TARGET' : 'SELECT_TRUTH_TARGET', targetPlayerId: dataset.targetPlayerId });
+        } else if (action === 'select-social-target' && dataset.targetPlayerId) {
+          executeProjectedCommand({ kind: 'SELECT_EFFECT_TARGET', targetPlayerId: dataset.targetPlayerId });
         }
         if (action === 'select-prompt-source' && (dataset.promptSource === 'manual' || dataset.promptSource === 'roulette') && family) {
           executeProjectedCommand({ kind: family === 'dare' ? 'SELECT_DARE_PROMPT_SOURCE' : 'SELECT_TRUTH_PROMPT_SOURCE', source: dataset.promptSource });
+        } else if (action === 'select-prompt-source' && dataset.promptSource === 'manual' && state.projection?.effect?.family === 'paranoia') {
+          executeProjectedCommand({ kind: 'SELECT_PARANOIA_PROMPT_SOURCE', source: 'manual', text: 'What personal question should this table face?' });
+        } else if (action === 'select-prompt-source' && dataset.promptSource === 'manual' && state.projection?.effect?.family === 'duel') {
+          executeProjectedCommand({ kind: 'SELECT_DUEL_PROMPT_SOURCE', text: 'Which answer fits this shared Duel question?' });
         }
         if (action === 'commit-social-prompt') executeProjectedCommand({ kind: 'COMMIT_SOCIAL_PROMPT' });
         if (action === 'answer-live' && family) executeProjectedCommand({ kind: family === 'dare' ? 'MARK_DARE_COMPLETED_LIVE' : 'MARK_TRUTH_ANSWERED_LIVE' });
-      }
+        if (action === 'answer-live' && state.projection?.effect?.family === 'duel') executeProjectedCommand({ kind: 'MARK_DUEL_ANSWERED_LIVE' });
+        if (action === 'select-effect-choice' && dataset.effectChoice && state.projection?.effect?.family === 'paranoia') {
+          executeProjectedCommand({ kind: 'SELECT_PARANOIA_MODE', mode: dataset.effectChoice === 'stranger' ? 'stranger' : 'classic' });
+        }
+        if (action === 'select-effect-choice' && dataset.effectChoice && state.projection?.effect?.family === 'machiavelli') {
+          executeProjectedCommand({ kind: 'SELECT_MACHIAVELLI_EFFECT', choice: dataset.effectChoice });
+        }
+        if (action === 'select-effect-choice' && dataset.effectChoice && state.projection?.effect?.family === 'duel') {
+          executeProjectedCommand({ kind: 'SELECT_DUEL_TIMER', timerChoice: dataset.effectChoice });
+        }
+        if (action === 'name-answer-player' && dataset.playerId) executeProjectedCommand({ kind: 'NAME_PARANOIA_ANSWER_PLAYER', playerId: dataset.playerId });
+        if (action === 'decide-reveal') executeProjectedCommand({ kind: 'DECIDE_PARANOIA_REVEAL', reveal: dataset.reveal === 'true' });
+        if (action === 'answer-taboo-yes') executeProjectedCommand({ kind: 'ANSWER_TABOO_YES' });
+        if (action === 'refuse-taboo') executeProjectedCommand({ kind: 'REFUSE_TABOO' });
+        if (action === 'cast-vote' && dataset.voteCandidate && state.projection?.effect?.family === 'duel') {
+          executeProjectedCommand({ kind: 'DUEL_VOTE', candidatePlayerId: dataset.voteCandidate });
+        }
+        if (action === 'cast-vote' && (dataset.voteCandidate === 'believe' || dataset.voteCandidate === 'lying')) {
+          executeProjectedCommand({ kind: 'PARANOIA_VOTE', vote: dataset.voteCandidate });
+        }
+      },
+      onProjectedSubmit: (text) => submitProjectedText(text)
     }, 'telegram');
     unmountTelegramPresentation = mountTelegramTopMenuController(target, {
       inGame: true,
@@ -455,6 +594,8 @@ export function bootstrap(root: HTMLElement, platform: PlatformAdapter, options:
   } else {
     renderTelegram();
   }
+  const restoredRoom = roomFromLocation();
+  if (restoredRoom) joinSession(restoredRoom, platform.kind === 'telegram' ? 'Telegram Player' : 'Player');
   ensurePolling();
 
   return () => {

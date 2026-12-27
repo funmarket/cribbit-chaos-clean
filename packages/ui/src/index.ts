@@ -5,6 +5,7 @@ export * from './game-table.ts';
 export * from './web-controller.ts';
 export * from './web-shell.ts';
 export * from './web-game-binding.ts';
+export * from './effect-controls.ts';
 export * from './web-card-presentation.ts';
 export * from './telegram-controller.ts';
 export { GAME_TABLE_STYLES } from './styles.ts';
@@ -13,7 +14,7 @@ const STYLE_ID_BY_SURFACE = {
   web: 'cribbit-web-styles',
   telegram: 'cribbit-telegram-styles',
 } as const;
-export interface GameTableHandlers { readonly onDraw?: () => void; readonly onPlay?: (cardInstanceId: string) => void; readonly onSelectWildColor?: (color: 'lime' | 'orange' | 'cyan' | 'purple') => void; readonly onProjectedAction?: (action: string, dataset: DOMStringMap) => void; readonly onStart?: () => void; }
+export interface GameTableHandlers { readonly onDraw?: () => void; readonly onPlay?: (cardInstanceId: string) => void; readonly onSelectWildColor?: (color: 'lime' | 'orange' | 'cyan' | 'purple') => void; readonly onProjectedAction?: (action: string, dataset: DOMStringMap) => void; readonly onProjectedSubmit?: (text: string) => void; readonly onStart?: () => void; }
 export interface MountedGameTable { (): void; update(projection: GameViewProjection): void; }
 export function ensureCribbitStyles(surface?: 'web' | 'telegram'): void {
   const inferredSurface =
@@ -73,10 +74,18 @@ export function mountGameTable(root: HTMLElement, projection: GameViewProjection
     if (target.closest('[data-preview-color-open]')) { state = createPresentationState({ ...state, colorChooserOpen:!state.colorChooserOpen }); render(); return; }
     if (target.closest('[data-preview-color]')) { state = createPresentationState({ ...state, colorChooserOpen:false }); render(); }
   };
+  const submit = (event: Event): void => {
+    const form = event.target instanceof HTMLFormElement ? event.target : null;
+    if (!form?.matches('[data-effect-form]')) return;
+    event.preventDefault();
+    handlers.onProjectedSubmit?.(form.querySelector<HTMLInputElement>('[name="text"]')?.value.trim() ?? '');
+  };
   root.addEventListener('click', click);
+  root.addEventListener('submit', submit);
   render();
   const unmount = (() => {
     root.removeEventListener('click', click);
+    root.removeEventListener('submit', submit);
     root.replaceChildren();
   }) as MountedGameTable;
   unmount.update = (nextProjection: GameViewProjection): void => { currentProjection = nextProjection; render(); };
