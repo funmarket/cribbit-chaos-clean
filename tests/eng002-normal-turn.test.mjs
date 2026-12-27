@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  acquirePhysicalDraws,
   canonicalDeckInstanceIds,
   createWaitingGameState,
   isCanonicalHandPlayEligible,
@@ -71,7 +72,7 @@ test('ENG-002 blocks direct Special stacking after a preceding Special', () => {
   assert.equal(isCanonicalHandPlayEligible(state, 'p1', 'reverse_01'), false);
 });
 
-test('ENG-002 activates Ghost for 2 personal turns with no normal draw and rejects unknown card IDs without mutating state', () => {
+test('ENG-002 arms face-down, activates separately and consumes 2 personal Ghost turns with no normal draw and rejects unknown card IDs without mutating state', () => {
   const ghostState = activeState({
     zones: {
       drawPile: ['number_cyan_5_01', 'number_orange_9_01'],
@@ -86,7 +87,15 @@ test('ENG-002 activates Ghost for 2 personal turns with no normal draw and rejec
     ...resolvePlayableEngineCommand({ actorPlayerId: 'p1', command: playGhost })
   });
   assert.equal(ghosted.status, 'accepted');
-  assert.equal(ghosted.state.ghostTurnsRemaining?.p1, 2);
+  assert.equal(ghosted.state.ghostTurnsRemaining?.p1, undefined);
+  assert.equal(projectGameView(ghosted.state, 'p1').availableActions.canActivateGhost, true);
+  assert.equal(projectGameView(ghosted.state, 'p2').availableActions.canActivateGhost, false);
+  assert.equal(projectGameView(ghosted.state, 'p2').discardCard.family, 'face-down');
+  assert.equal(projectGameView(ghosted.state, 'p2').resolvedDiscard.some(card => card.instanceId === 'ghost'), false);
+  const activate = { kind: 'ACTIVATE_GHOST' };
+  const unauthorized = runEngineTransition({ state: ghosted.state, command: activate, ...resolvePlayableEngineCommand({ actorPlayerId: 'p2', command: activate }) });
+  assert.equal(unauthorized.status, 'rejected');
+  assert.deepEqual(unauthorized.state, ghosted.state);
   assert.equal(ghosted.state.turn?.currentPlayerId, 'p2');
 
   const p2Play = { kind: 'PLAY_CARD', cardInstanceId: 'number_lime_2_01' };
@@ -97,12 +106,20 @@ test('ENG-002 activates Ghost for 2 personal turns with no normal draw and rejec
   });
   assert.equal(backToP1.status, 'accepted');
   assert.equal(backToP1.state.turn?.currentPlayerId, 'p1');
-  const p1View = projectGameView(backToP1.state, 'p1');
+  assert.equal(projectGameView(backToP1.state, 'p1').availableActions.canDraw, true);
+  const activated = runEngineTransition({ state: backToP1.state, command: activate, ...resolvePlayableEngineCommand({ actorPlayerId: 'p1', command: activate }) });
+  assert.equal(activated.status, 'accepted');
+  assert.equal(activated.state.ghostTurnsRemaining.p1, 2);
+  assert.equal(activated.state.turn.currentPlayerId, 'p1');
+  assert.equal(projectGameView(activated.state, 'p2').resolvedDiscard.some(card => card.instanceId === 'ghost'), true);
+  const duplicate = runEngineTransition({ state: activated.state, command: activate, ...resolvePlayableEngineCommand({ actorPlayerId: 'p1', command: activate }) });
+  assert.equal(duplicate.status, 'rejected');
+  const p1View = projectGameView(activated.state, 'p1');
   assert.equal(p1View.availableActions.canDraw, false);
   assert.equal(p1View.availableActions.canEndGhostTurn, true);
 
   const illegalDraw = runEngineTransition({
-    state: backToP1.state,
+    state: activated.state,
     command: { kind: 'DRAW_CARD' },
     ...resolvePlayableEngineCommand({ actorPlayerId: 'p1', command: { kind: 'DRAW_CARD' } })
   });
@@ -110,13 +127,31 @@ test('ENG-002 activates Ghost for 2 personal turns with no normal draw and rejec
   assert.equal(illegalDraw.reason, 'GHOST_NO_NORMAL_DRAW');
 
   const ghostPass = runEngineTransition({
-    state: backToP1.state,
+    state: activated.state,
     command: { kind: 'PASS_GHOST_TURN' },
     ...resolvePlayableEngineCommand({ actorPlayerId: 'p1', command: { kind: 'PASS_GHOST_TURN' } })
   });
   assert.equal(ghostPass.status, 'accepted');
   assert.equal(ghostPass.state.ghostTurnsRemaining?.p1, 1);
   assert.equal(ghostPass.state.turn?.currentPlayerId, 'p2');
+
+  const otherDraw = runEngineTransition({
+    state: ghostPass.state,
+    command: { kind: 'DRAW_CARD' },
+    ...resolvePlayableEngineCommand({ actorPlayerId: 'p2', command: { kind: 'DRAW_CARD' } })
+  });
+  assert.equal(otherDraw.status, 'accepted');
+  assert.equal(otherDraw.state.turn.currentPlayerId, 'p1');
+  assert.equal(otherDraw.state.ghostTurnsRemaining.p1, 1);
+  const secondTurn = otherDraw.state;
+  const secondPass = runEngineTransition({
+    state: secondTurn,
+    command: { kind: 'PASS_GHOST_TURN' },
+    ...resolvePlayableEngineCommand({ actorPlayerId: 'p1', command: { kind: 'PASS_GHOST_TURN' } })
+  });
+  assert.equal(secondPass.status, 'accepted');
+  assert.equal(secondPass.state.ghostTurnsRemaining?.p1, undefined);
+  assert.equal(secondPass.state.persistentEffects.some(effect => effect.effectKind === 'ghost-active'), false);
 
   const unknownState = activeState({ zones: { drawPile: ['number_cyan_5_01'], discardPile: ['number_lime_1_01'], hands: { p1: ['nope_01'], p2: [] } } });
   const command = { kind: 'PLAY_CARD', cardInstanceId: 'nope_01' };
@@ -183,4 +218,21 @@ test('ENG-002 keeps voluntary Draw available despite a legal hand play and ends 
   assert.deepEqual(transition.state.zones.hands.p1, ['number_lime_2_01', 'skip_01', 'number_cyan_5_01']);
   assert.equal(transition.state.turn?.currentPlayerId, 'p2');
   assert.equal(projectGameView(transition.state, 'p1').availableActions.playableCardIds.includes('number_cyan_5_01'), false);
+});
+
+test('armed and active Ghost stay in discard when the draw pile recycles', () => {
+  let state = activeState({
+    zones: { drawPile: [], discardPile: ['number_lime_1_01'], hands: { p1: ['ghost', 'number_orange_3_01'], p2: ['number_lime_2_01', 'number_purple_4_01'] } }
+  });
+  const apply = (state, actorPlayerId, command) => runEngineTransition({ state, command, ...resolvePlayableEngineCommand({ actorPlayerId, command }) });
+  const armed = apply(state, 'p1', { kind: 'PLAY_CARD', cardInstanceId: 'ghost' });
+  assert.equal(armed.status, 'accepted');
+  const next = apply(armed.state, 'p2', { kind: 'PLAY_CARD', cardInstanceId: 'number_lime_2_01' });
+  assert.equal(next.status, 'accepted');
+  for (const phase of [next.state, apply(next.state, 'p1', { kind: 'ACTIVATE_GHOST' }).state]) {
+    const draw = acquirePhysicalDraws({ state: phase, playerId: 'p2', count: 1, acquisition: 'penalty-draw' });
+    assert.equal(draw.status, 'accepted');
+    assert.deepEqual(draw.result.drawnCardIds, ['number_lime_1_01']);
+    assert.deepEqual(draw.result.state.zones.discardPile, ['ghost', 'number_lime_2_01']);
+  }
 });

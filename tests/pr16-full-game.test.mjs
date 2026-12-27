@@ -64,6 +64,7 @@ function commandFromProjection(projection, state, actorPlayerId) {
   if (actions.canAnswer && activeSocial) return activeSocial.family === 'dare' ? { kind: 'MARK_DARE_COMPLETED_LIVE' } : { kind: 'MARK_TRUTH_ANSWERED_LIVE' };
   if (actions.canVote && projection.effect?.family === 'duel') return { kind: 'DUEL_VOTE', candidatePlayerId: actions.voteCandidates[0] };
   if (actions.canVote && projection.effect?.family === 'paranoia') return { kind: 'PARANOIA_VOTE', vote: 'believe' };
+  if (actions.canActivateGhost) return { kind: 'ACTIVATE_GHOST' };
   if (actions.playableCardIds[0] && projection.currentPlayer.playerId === actorPlayerId) return { kind: 'PLAY_CARD', cardInstanceId: actions.playableCardIds[0] };
   if (actions.canEndGhostTurn) return { kind: 'PASS_GHOST_TURN' };
   if (actions.canDraw) return { kind: 'DRAW_CARD' };

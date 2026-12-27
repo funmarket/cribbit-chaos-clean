@@ -182,7 +182,7 @@ function webCardMarkup(
   selected = false,
 ): string {
   const identity = cardIdentity(card);
-  const asset = identity ? resolveCardFaceAsset(identity) : null;
+  const asset = card.family === 'face-down' ? CARD_BACK_ASSET : identity ? resolveCardFaceAsset(identity) : null;
   const assetSrc = asset ? `/${asset}` : '';
   const kind = esc(card.family);
   const color = card.color ? ` data-color="${esc(card.color)}"` : '';
@@ -255,7 +255,7 @@ function telegramCardMarkup(
   interactive = true,
 ): string {
   const identity = cardIdentity(card);
-  const asset = identity ? resolveCardFaceAsset(identity) : null;
+  const asset = card.family === 'face-down' ? CARD_BACK_ASSET : identity ? resolveCardFaceAsset(identity) : null;
   if (!asset) throw new Error(`Missing canonical CHAOS-133-V1 artwork for ${card.label}.`);
 
   const modifier = size === 'board' ? 'game-card--tg-board' : 'game-card--tg-hand';
@@ -342,7 +342,7 @@ function hydrateWebTemplate(projection: GameViewProjection, state: PresentationS
   html = setInner(html, 'stageChip', esc(projection.status));
   html = setInner(html, 'boardPhaseLabel', esc(projection.activeEffect ?? 'Play / Draw'));
   html = setInner(html, 'activeChallengeTitle', esc(projection.activeEffect ?? 'Play or draw'));
-  html = setInner(html, 'activeChallengeCopy', projection.activeEffect ? esc(projection.activeEffect) : 'Match the active color or symbol, use an eligible special, or draw under the current rules.');
+  html = setInner(html, 'activeChallengeCopy', projection.availableActions.canActivateGhost || projection.availableActions.canEndGhostTurn ? renderEffectControls(projection, 'web') : projection.activeEffect ? esc(projection.activeEffect) : 'Match the active color or symbol, use an eligible special, or draw under the current rules.');
   html = setInner(html, 'playerList', webPlayerList(projection));
   html = setInner(html, 'discardSlot', discardMarkup(projection.discardCard));
   html = setInner(html, 'drawPileCount', `${projection.drawPileCount} left`);

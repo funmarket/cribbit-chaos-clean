@@ -27,7 +27,6 @@ import {
 } from './deck-invariants.ts';
 import {
   applyDrawCard,
-  applyGhost,
   applyReverse,
   applySkip,
   applyWildColor,
@@ -35,6 +34,7 @@ import {
   WILD_COLORS
 } from './families/simple-effects.ts';
 import { acquirePhysicalDraws, drawBatchIsAvailable } from './acquisition.ts';
+import { activateGhost, armGhost, canActivateGhost, consumeGhostTurn, isArmedGhostCard } from './families/ghost.ts';
 import {
   answerDigMe,
   answerDuel,
@@ -109,6 +109,13 @@ function cardToView(cardId: CardInstanceId): GameViewCard {
     ...(card.color === undefined ? {} : { color: card.color }),
     ...(card.value === undefined ? {} : { value: card.value })
   };
+}
+
+function discardToView(state: CanonicalGameState, index: number): GameViewCard {
+  const id = state.zones.discardPile[index];
+  return isArmedGhostCard(state, id)
+    ? { instanceId: `face-down-${index}`, family: 'face-down', label: 'Face-down card', copy: 1 }
+    : cardToView(id);
 }
 
 function requireTurn(state: CanonicalGameState): NonNullable<CanonicalGameState['turn']> | null {
@@ -286,13 +293,17 @@ function releaseHijackTakeover(state: CanonicalGameState): CanonicalGameState {
   };
 }
 
-function consumeGhostTurn(state: CanonicalGameState, actorPlayerId: PlayerId): CanonicalGameState {
-  const remaining = state.ghostTurnsRemaining?.[actorPlayerId] ?? 0;
-  if (remaining <= 0) return state;
-  const nextMap: Record<PlayerId, number> = { ...(state.ghostTurnsRemaining ?? {}) };
-  if (remaining <= 1) delete nextMap[actorPlayerId];
-  else nextMap[actorPlayerId] = remaining - 1;
-  return { ...state, ghostTurnsRemaining: nextMap };
+function activateGhostDefinition(): EngineTransitionDefinition<GameCommandPayload, SocialAuthoritativeInputs, EngineEffect> {
+  return {
+    ruleRefs: ['RULE-GHOST-004', 'RULE-GHOST-005', 'RULE-GHOST-007'],
+    cardConservation: 'preserve',
+    apply({ state, authoritativeInputs }) {
+      const owner = authoritativeInputs.actorPlayerId;
+      const activated = activateGhost(state, owner);
+      if (!activated) return { status: 'rejected', reason: 'GHOST_NOT_ARMED_BY_ACTOR' };
+      return { status: 'accepted', state: activated, effects: [{ kind: 'GHOST_ACTIVATED', playerId: owner }] };
+    }
+  };
 }
 
 function passGhostTurnDefinition(): EngineTransitionDefinition<GameCommandPayload, SocialAuthoritativeInputs, EngineEffect> {
@@ -304,6 +315,9 @@ function passGhostTurnDefinition(): EngineTransitionDefinition<GameCommandPayloa
       if (!isActorTurn(state, actorPlayerId)) return { status: 'rejected', reason: 'NOT_CURRENT_TURN' };
       if ((state.ghostTurnsRemaining?.[actorPlayerId] ?? 0) <= 0) {
         return { status: 'rejected', reason: 'GHOST_STATE_NOT_ACTIVE' };
+      }
+      if (handFor(state, actorPlayerId).some(id => isExecutableCardPlay(state, actorPlayerId, id))) {
+        return { status: 'rejected', reason: 'GHOST_LEGAL_CARD_AVAILABLE' };
       }
       const baseState = consumeGhostTurn(releaseHijackTakeover(state), actorPlayerId);
       return {
@@ -382,8 +396,8 @@ function playCardDefinition(): EngineTransitionDefinition<PlayCardCommandPayload
       if (family === 'ghost') {
         return {
           status: 'accepted',
-          state: applyGhost(baseState, actorPlayerId, command.cardInstanceId),
-          effects: [{ kind: 'CARD_PLAYED', playerId: actorPlayerId, cardInstanceId: command.cardInstanceId }]
+          state: armGhost(baseState, actorPlayerId, command.cardInstanceId),
+          effects: [{ kind: 'GHOST_ARMED', playerId: actorPlayerId }]
         };
       }
       if (family === 'skip') {
@@ -630,6 +644,7 @@ export function resolvePlayableEngineCommand(input: {
     nowEpochMs: input.nowEpochMs ?? 0
   };
   if (input.command.kind === 'DRAW_CARD') return { authoritativeInputs, definition: drawCardDefinition() as EngineTransitionDefinition<GameCommandPayload, SocialAuthoritativeInputs, EngineEffect> };
+  if (input.command.kind === 'ACTIVATE_GHOST') return { authoritativeInputs, definition: activateGhostDefinition() };
   if (input.command.kind === 'PASS_GHOST_TURN') return { authoritativeInputs, definition: passGhostTurnDefinition() };
   if (input.command.kind === 'PLAY_CARD') return { authoritativeInputs, definition: playCardDefinition() as EngineTransitionDefinition<GameCommandPayload, SocialAuthoritativeInputs, EngineEffect> };
   if (input.command.kind === 'SELECT_WILD_COLOR') return { authoritativeInputs, definition: selectWildColorDefinition() as EngineTransitionDefinition<GameCommandPayload, SocialAuthoritativeInputs, EngineEffect> };
@@ -713,9 +728,9 @@ export function projectGameView(state: CanonicalGameState, playerId: PlayerId): 
       hand: handFor(state, playerId).map(cardToView)
     },
     drawPileCount: state.zones.drawPile.length,
-    discardCard: state.zones.discardPile.at(-1) ? cardToView(state.zones.discardPile.at(-1) as string) : null,
+    discardCard: state.zones.discardPile.length ? discardToView(state, state.zones.discardPile.length - 1) : null,
     discardPileCount: state.zones.discardPile.length,
-    resolvedDiscard: state.zones.discardPile.map(cardToView),
+    resolvedDiscard: state.zones.discardPile.map((_, index) => discardToView(state, index)),
     activeColor: turn?.activeColor ?? null,
     direction: turn?.direction ?? 'clockwise',
     currentTurnPlayerId: turn?.currentPlayerId ?? null,
@@ -767,7 +782,8 @@ export function projectGameView(state: CanonicalGameState, playerId: PlayerId): 
       canNameAnswerPlayer: eligibleAnswerPlayerIds.length > 0,
       eligibleAnswerPlayerIds,
       canDecideReveal: Boolean(effect?.family === 'paranoia' && effect.stage === 'classic-decision' && effect.secondaryPlayerId === playerId),
-      canEndGhostTurn: isActorTurn(state, playerId) && (state.ghostTurnsRemaining?.[playerId] ?? 0) > 0
+      canActivateGhost: canActivateGhost(state, playerId),
+      canEndGhostTurn: isActorTurn(state, playerId) && (state.ghostTurnsRemaining?.[playerId] ?? 0) > 0 && playableCardIds.length === 0
     },
     effect: effect ? {
       family: effect.family,

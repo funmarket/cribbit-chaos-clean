@@ -76,6 +76,9 @@ export function renderEffectControls(projection: GameViewProjection, surface: 'w
       `<button class="${buttonClass}" type="button" data-action="cast-vote" data-vote-candidate="${escapeHtml(candidate)}">${escapeHtml(playerLabel(projection, candidate) === candidate && (candidate === 'believe' || candidate === 'lying') ? candidate : playerLabel(projection, candidate))}</button>`
     ).join(''));
   }
+  if (actions.canActivateGhost) {
+    parts.push(`<button class="${buttonClass}" type="button" data-action="activate-ghost">Flip / activate Ghost</button>`);
+  }
   if (actions.canEndGhostTurn) {
     parts.push(`<button class="${buttonClass}" type="button" data-action="pass-ghost-turn">End Ghost turn</button>`);
   }

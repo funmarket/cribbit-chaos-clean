@@ -86,6 +86,7 @@ function botCommand(state: CanonicalGameState, actorPlayerId: string): GameComma
       return social.family === 'truth' ? { kind: 'MARK_TRUTH_ANSWERED_LIVE' } : { kind: 'MARK_DARE_COMPLETED_LIVE' };
     }
   }
+  if (projectGameView(state, actorPlayerId).availableActions.canActivateGhost) return { kind: 'ACTIVATE_GHOST' };
   const hand = state.zones.hands[actorPlayerId] ?? [];
   const playable = hand.find((cardInstanceId) =>
     isExecutableCardPlay(state, actorPlayerId, cardInstanceId)

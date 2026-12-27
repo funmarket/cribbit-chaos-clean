@@ -1,6 +1,8 @@
 import { CANONICAL_CARD_INSTANCES } from '@cribbit/cards/server';
 import type { CanonicalForcedQueueItem, CanonicalGameState, CardInstanceId, ForcedAcquisitionKind, PlayerId } from './state.ts';
 
+import { isReservedGhostCard } from './families/ghost.ts';
+
 const cardsById = new Map(CANONICAL_CARD_INSTANCES.map((card) => [card.instanceId, card]));
 
 export const FORCED_ON_DRAW_FAMILIES = new Set([
@@ -60,7 +62,9 @@ function mixRecycleSeed(value: number): number {
 function recycleDiscardIntoDrawPile(state: CanonicalGameState): CanonicalGameState {
   if (state.zones.discardPile.length <= 1) return state;
   const topDiscard = state.zones.discardPile[state.zones.discardPile.length - 1];
-  const recyclable = [...state.zones.discardPile.slice(0, -1)];
+  const beforeTop = state.zones.discardPile.slice(0, -1);
+  const retained = beforeTop.filter(id => isReservedGhostCard(state, id));
+  const recyclable = beforeTop.filter(id => !isReservedGhostCard(state, id));
   let seed = mixRecycleSeed((state.revision + 1) ^ (recyclable.length * 0x9e3779b9) ^ (state.zones.drawPile.length * 0x85ebca6b)) || 1;
   for (let i = recyclable.length - 1; i > 0; i -= 1) {
     seed = mixRecycleSeed(seed + i + 0x9e3779b9);
@@ -74,13 +78,13 @@ function recycleDiscardIntoDrawPile(state: CanonicalGameState): CanonicalGameSta
     zones: {
       ...state.zones,
       drawPile: [...state.zones.drawPile, ...recyclable],
-      discardPile: [topDiscard]
+      discardPile: [...retained, topDiscard]
     }
   };
 }
 
 export function drawBatchIsAvailable(state: CanonicalGameState, count: number): boolean {
-  const recyclableCount = Math.max(0, state.zones.discardPile.length - 1);
+  const recyclableCount = state.zones.discardPile.slice(0, -1).filter(id => !isReservedGhostCard(state, id)).length;
   return state.zones.drawPile.length + recyclableCount >= count;
 }
 

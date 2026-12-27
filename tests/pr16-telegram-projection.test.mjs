@@ -108,3 +108,24 @@ test('Telegram shared projection renders approved Chaos, Truth or Chaos, Reverse
   assert.match(duelTimerTg, /data-effect-choice="60"/);
   assert.equal(duelOtherTg.includes('data-effect-choice="15"'), false);
 });
+
+test('armed Ghost is face-down in both table renderers and only its owner can flip', () => {
+  const start = table();
+  const state = { ...start, zones: { ...start.zones, hands: { ...start.zones.hands, p1: ['ghost', 'number_purple_8_01'] } } };
+  const apply = (state, actorPlayerId, command) => runEngineTransition({ state, command, ...resolvePlayableEngineCommand({ actorPlayerId, command }) });
+  const armed = apply(state, 'p1', { kind: 'PLAY_CARD', cardInstanceId: 'ghost' });
+  assert.equal(armed.status, 'accepted');
+  const presentation = { selectedCardId: null, openEffect: null, colorChooserOpen: false };
+  for (const surface of ['web', 'telegram']) {
+    const owner = GameTable(projectGameView(armed.state, 'p1'), presentation, surface);
+    const other = GameTable(projectGameView(armed.state, 'p2'), presentation, surface);
+    assert.match(owner, /data-action="activate-ghost"/);
+    assert.doesNotMatch(other, /data-action="activate-ghost"/);
+    assert.doesNotMatch(other, /data-card-id="ghost"/);
+  }
+  const activated = apply(armed.state, 'p1', { kind: 'ACTIVATE_GHOST' });
+  assert.equal(activated.status, 'accepted');
+  assert.equal(activated.state.turn.currentPlayerId, 'p2');
+  assert.equal(projectGameView(activated.state, 'p2').discardCard.instanceId, 'ghost');
+  assert.equal(projectGameView(activated.state, 'p1').availableActions.canActivateGhost, false);
+});

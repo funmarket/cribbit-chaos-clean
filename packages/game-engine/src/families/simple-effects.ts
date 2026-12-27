@@ -68,27 +68,6 @@ export function applyDrawCard(
   };
 }
 
-export function applyGhost(
-  state: CanonicalGameState,
-  actorPlayerId: PlayerId,
-  cardInstanceId: CardInstanceId
-): CanonicalGameState {
-  const discarded = withDiscardedCard(state, actorPlayerId, cardInstanceId);
-  const ghostState: CanonicalGameState = {
-    ...discarded,
-    ghostTurnsRemaining: {
-      ...(discarded.ghostTurnsRemaining ?? {}),
-      [actorPlayerId]: 2
-    }
-  };
-  const actorHandEmpty = (ghostState.zones.hands[actorPlayerId] ?? []).length === 0;
-  return settleContinuation({
-    state: ghostState,
-    actorPlayerId,
-    advanceTurn: !actorHandEmpty
-  });
-}
-
 export function applySkip(state: CanonicalGameState, actorPlayerId: PlayerId, cardInstanceId: CardInstanceId): CanonicalGameState {
   const discarded = withDiscardedCard(state, actorPlayerId, cardInstanceId);
   const actorHandEmpty = (discarded.zones.hands[actorPlayerId] ?? []).length === 0;
