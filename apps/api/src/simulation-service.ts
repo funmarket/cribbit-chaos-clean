@@ -139,7 +139,7 @@ export async function advanceSimulationBots(input: {
       if (transition.status === 'rejected') {
         // DRAW_PILE_EMPTY is fail-closed while recycle/terminal policy is unresolved.
         // Do not abort the simulation loop or invent a recycle.
-        if (transition.reason === 'DRAW_PILE_EMPTY' || transition.reason === 'RULE-REVERSE-CONFESSION-004') {
+        if (transition.reason === 'DRAW_PILE_EMPTY') {
           break;
         }
         throw new Error(`SIMULATION_BOT_REJECTED:${transition.reason}`);

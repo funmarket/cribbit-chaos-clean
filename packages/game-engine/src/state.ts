@@ -165,6 +165,12 @@ export interface CanonicalGameState {
     readonly cardInstanceId: CardInstanceId;
     readonly outcome: 'unanimous' | 'group-dare-resolved';
   } | null;
+  readonly lastReverseConfessionResult?: {
+    readonly actorPlayerId: PlayerId;
+    readonly targetPlayerId: PlayerId;
+    readonly cardInstanceId: CardInstanceId;
+    readonly publicResult: 'confessed';
+  } | null;
   readonly lastDuelResult?: {
     readonly challengerPlayerId: PlayerId;
     readonly opponentPlayerId: PlayerId | null;

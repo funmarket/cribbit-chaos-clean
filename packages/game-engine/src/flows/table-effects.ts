@@ -328,21 +328,36 @@ export function answerDigMe(state: CanonicalGameState, actorPlayerId: PlayerId, 
   return { status: 'accepted' as const, state: finishPendingEffect(state, effect.actorPlayerId) };
 }
 
-export function submitReverseConfession(state: CanonicalGameState, actorPlayerId: PlayerId, text: string) {
+export function submitReverseConfession(state: CanonicalGameState, actorPlayerId: PlayerId, text: string, entropy?: number) {
   const effect = state.pendingEffect;
   if (!effect || effect.family !== 'reverse_confession' || effect.stage !== 'respond') {
     return { status: 'rejected' as const, reason: 'REVERSE_CONFESSION_NOT_OPEN' };
   }
   if (effect.targetPlayerId !== actorPlayerId) return { status: 'rejected' as const, reason: 'NOT_EFFECT_TARGET' };
-  if (!text.trim()) return { status: 'rejected' as const, reason: 'ANSWER_TEXT_REQUIRED' };
+  const trimmed = text.trim();
+  if (!trimmed) return { status: 'rejected' as const, reason: 'ANSWER_TEXT_REQUIRED' };
+  const completed: CanonicalGameState = {
+    ...state,
+    sealedAnswers: [
+      ...(state.sealedAnswers ?? []),
+      {
+        family: 'reverse_confession',
+        playerId: actorPlayerId,
+        mode: 'type',
+        text: trimmed
+      }
+    ],
+    lastReverseConfessionResult: {
+      actorPlayerId: effect.actorPlayerId,
+      targetPlayerId: actorPlayerId,
+      cardInstanceId: effect.cardInstanceId,
+      publicResult: 'confessed'
+    },
+    pendingEffect: { ...effect, blockedReason: null }
+  };
   return {
     status: 'accepted' as const,
-    state: openEffect(state, {
-      ...effect,
-      promptText: text.trim(),
-      stage: 'unresolved-resolution',
-      blockedReason: 'RULE-REVERSE-CONFESSION-004'
-    })
+    state: finishPendingEffect(completed, effect.actorPlayerId, { entropy })
   };
 }
 

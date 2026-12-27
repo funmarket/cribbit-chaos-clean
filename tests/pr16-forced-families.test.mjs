@@ -105,7 +105,7 @@ test('a player with no legal hand play can draw and resolve TAG, Hijack, Taboo, 
   assert.equal(chosen.state.convertedSkipToDraw, true);
 });
 
-test('Chaos and Truth or Chaos resolve cleanly while Reverse Confession stops at remaining unimplemented gate', () => {
+test('Chaos, Truth or Chaos and Reverse Confession all resolve cleanly under owner-approved rules', () => {
   const chaos = draw(table('chaos_01'));
   assert.equal(chaos.status, 'accepted');
   assert.equal(chaos.state.pendingEffect, null);
@@ -122,7 +122,9 @@ test('Chaos and Truth or Chaos resolve cleanly while Reverse Confession stops at
   const target = apply(confession.state, 'p1', { kind: 'SELECT_EFFECT_TARGET', targetPlayerId: 'p2' });
   const prompt = apply(target.state, 'p1', { kind: 'SUBMIT_EFFECT_PROMPT', text: 'Give one confession about yourself.' });
   const given = apply(prompt.state, 'p2', { kind: 'SUBMIT_REVERSE_CONFESSION', text: 'A confession about the chosen target.' });
-  assert.equal(given.state.pendingEffect?.blockedReason, 'RULE-REVERSE-CONFESSION-004');
+  assert.equal(given.status, 'accepted');
+  assert.equal(given.state.pendingEffect, null);
+  assert.equal(given.state.lastReverseConfessionResult?.publicResult, 'confessed');
 });
 
 test('TAG and Duel projections expose authorized controls only to the acting player', () => {

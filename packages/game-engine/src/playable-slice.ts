@@ -460,7 +460,7 @@ function effectDefinition(): EngineTransitionDefinition<GameCommandPayload, Soci
       else if (command.kind === 'ANSWER_TABOO_YES') applied = answerTaboo(state, actorPlayerId, true);
       else if (command.kind === 'REFUSE_TABOO') applied = answerTaboo(state, actorPlayerId, false);
       else if (command.kind === 'SUBMIT_DIG_ME_ANSWER') applied = answerDigMe(state, actorPlayerId, String(command.text ?? ''));
-      else if (command.kind === 'SUBMIT_REVERSE_CONFESSION') applied = submitReverseConfession(state, actorPlayerId, String(command.text ?? ''));
+      else if (command.kind === 'SUBMIT_REVERSE_CONFESSION') applied = submitReverseConfession(state, actorPlayerId, String(command.text ?? ''), authoritativeInputs.entropy);
       else if (command.kind === 'SELECT_PARANOIA_PROMPT_SOURCE') applied = selectParanoiaSource(state, actorPlayerId, String(command.source ?? 'manual'), String(command.text ?? authoritativeInputs.roulettePrompt?.text ?? 'What personal question should this table face?'));
       else if (command.kind === 'SELECT_PARANOIA_MODE') applied = selectParanoiaMode(state, actorPlayerId, command.mode === 'stranger' ? 'stranger' : 'classic');
       else if (command.kind === 'NAME_PARANOIA_ANSWER_PLAYER') applied = nameParanoiaAnswerPlayer(state, actorPlayerId, String(command.playerId ?? ''));
@@ -612,7 +612,7 @@ export function projectGameView(state: CanonicalGameState, playerId: PlayerId): 
     : [];
   const effectPromptVisibleToActor = Boolean(effect?.promptText) && effect?.actorPlayerId === playerId;
   const effectPromptPublic = Boolean(effect?.promptText) && (
-    effect?.family === 'taboo' || effect?.family === 'dig_me' || effect?.family === 'duel' || effect?.family === 'truth_or_chaos'
+    effect?.family === 'taboo' || effect?.family === 'dig_me' || effect?.family === 'duel' || effect?.family === 'truth_or_chaos' || effect?.family === 'reverse_confession'
     || (effect?.family === 'paranoia' && (effect.stage === 'vote' || effect.mode === 'stranger' && effect.stage === 'respond'))
   );
   return {
@@ -728,6 +728,17 @@ export function projectGameView(state: CanonicalGameState, playerId: PlayerId): 
       publicPrompt: null,
       privatePrompt: null,
       publicResult: state.lastTruthOrChaosResult.outcome,
+      blockedReason: null,
+      duelWinnerPlayerId: null
+    } : !social && state.lastReverseConfessionResult && state.zones.discardPile.at(-1) === state.lastReverseConfessionResult.cardInstanceId ? {
+      family: 'reverse_confession',
+      stage: 'resolved',
+      actorPlayerId: state.lastReverseConfessionResult.actorPlayerId,
+      targetPlayerId: state.lastReverseConfessionResult.targetPlayerId,
+      secondaryPlayerId: null,
+      publicPrompt: null,
+      privatePrompt: null,
+      publicResult: state.lastReverseConfessionResult.publicResult,
       blockedReason: null,
       duelWinnerPlayerId: null
     } : !social && state.lastDuelResult ? {

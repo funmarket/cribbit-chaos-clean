@@ -79,6 +79,9 @@ export function renderEffectControls(projection: GameViewProjection, surface: 'w
   if (projection.effect?.stage === 'resolved' && projection.effect.family === 'truth_or_chaos' && projection.effect.publicResult) {
     parts.push(`<p data-toc-recap>Truth or Chaos resolved: ${projection.effect.publicResult === 'unanimous' ? 'Unanimous agreement (no penalty)' : 'Group Dare completed'}</p>`);
   }
+  if (projection.effect?.stage === 'resolved' && projection.effect.family === 'reverse_confession' && projection.effect.publicResult) {
+    parts.push(`<p data-confession-recap>Reverse Confession resolved (authenticity undisclosed)</p>`);
+  }
   if (projection.effect?.stage === 'resolved' && projection.effect.family === 'duel') {
     parts.push(`<p data-duel-recap>${projection.effect.duelWinnerPlayerId ? `Duel recap winner: ${escapeHtml(playerLabel(projection, projection.effect.duelWinnerPlayerId))}` : 'Duel recap: no Duel winner'}</p>`);
   }
