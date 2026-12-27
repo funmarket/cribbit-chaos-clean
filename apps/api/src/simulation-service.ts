@@ -21,6 +21,12 @@ function effectActor(state: CanonicalGameState): string | null {
   if (effect.stage === 'name-answer-player' || (effect.stage === 'respond' && effect.family !== 'duel')) return effect.targetPlayerId;
   if (effect.stage === 'classic-decision') return effect.secondaryPlayerId;
   if (effect.stage === 'opponent-answer') return effect.targetPlayerId;
+  if (effect.stage === 'consensus' && effect.family === 'truth_or_chaos') {
+    return state.players.map((player) => player.playerId).find((playerId) => playerId !== effect.actorPlayerId && !effect.answers[playerId]) ?? null;
+  }
+  if (effect.stage === 'group-dare-respond' && effect.family === 'truth_or_chaos') {
+    return state.players.map((player) => player.playerId).find((playerId) => playerId !== effect.actorPlayerId && !effect.votes[playerId]) ?? null;
+  }
   if (effect.stage === 'vote') {
     return state.players.map((player) => player.playerId).find((playerId) => !effect.votes[playerId] && playerId !== effect.targetPlayerId && (effect.family !== 'duel' || playerId !== effect.actorPlayerId)) ?? null;
   }
@@ -44,6 +50,9 @@ function botCommand(state: CanonicalGameState, actorPlayerId: string): GameComma
     if (effect.stage === 'select-source' && effect.family === 'paranoia') return { kind: 'SELECT_PARANOIA_PROMPT_SOURCE', source: 'manual', text: 'What personal question should this table face?' };
     if (effect.stage === 'select-source' && effect.family === 'duel') return { kind: 'SELECT_DUEL_PROMPT_SOURCE', text: 'Which answer fits this shared Duel question?' };
     if (effect.stage === 'select-source' && effect.family === 'truth_or_chaos') return { kind: 'SELECT_TRUTH_OR_CHAOS_QUESTION', text: 'YES or NO: do you like this table question?' };
+    if (effect.stage === 'consensus' && effect.family === 'truth_or_chaos') return { kind: 'SUBMIT_TRUTH_OR_CHAOS_CHOICE', choice: 'yes' };
+    if (effect.stage === 'group-dare-prompt' && effect.family === 'truth_or_chaos') return { kind: 'SUBMIT_TRUTH_OR_CHAOS_GROUP_DARE', text: 'Everyone complete this collective table dare.' };
+    if (effect.stage === 'group-dare-respond' && effect.family === 'truth_or_chaos') return { kind: 'MARK_TRUTH_OR_CHAOS_GROUP_DARE_LIVE' };
     if (effect.stage === 'select-mode') return { kind: 'SELECT_PARANOIA_MODE', mode: 'classic' };
     if (effect.stage === 'name-answer-player') return { kind: 'NAME_PARANOIA_ANSWER_PLAYER', playerId: other };
     if (effect.stage === 'classic-decision') return { kind: 'DECIDE_PARANOIA_REVEAL', reveal: true };
@@ -130,7 +139,7 @@ export async function advanceSimulationBots(input: {
       if (transition.status === 'rejected') {
         // DRAW_PILE_EMPTY is fail-closed while recycle/terminal policy is unresolved.
         // Do not abort the simulation loop or invent a recycle.
-        if (transition.reason === 'DRAW_PILE_EMPTY' || transition.reason === 'CHAOS_WEIGHTS_UNRESOLVED' || transition.reason === 'RULE-REVERSE-CONFESSION-004' || transition.reason === 'RULE-TRUTH-OR-CHAOS-016') {
+        if (transition.reason === 'DRAW_PILE_EMPTY' || transition.reason === 'RULE-REVERSE-CONFESSION-004') {
           break;
         }
         throw new Error(`SIMULATION_BOT_REJECTED:${transition.reason}`);

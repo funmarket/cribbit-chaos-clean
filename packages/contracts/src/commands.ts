@@ -166,6 +166,30 @@ export interface SelectTruthOrChaosQuestionCommandPayload {
   readonly text: string;
 }
 
+export interface SubmitTruthOrChaosChoiceCommandPayload {
+  readonly kind: 'SUBMIT_TRUTH_OR_CHAOS_CHOICE';
+  readonly choice: 'yes' | 'no';
+}
+
+export interface SubmitTruthOrChaosGroupDareCommandPayload {
+  readonly kind: 'SUBMIT_TRUTH_OR_CHAOS_GROUP_DARE';
+  readonly text: string;
+}
+
+export interface SubmitTruthOrChaosGroupDareResponseCommandPayload {
+  readonly kind: 'SUBMIT_TRUTH_OR_CHAOS_GROUP_DARE_RESPONSE';
+  readonly mode: 'type' | 'speak';
+  readonly text: string;
+}
+
+export interface MarkTruthOrChaosGroupDareLiveCommandPayload {
+  readonly kind: 'MARK_TRUTH_OR_CHAOS_GROUP_DARE_LIVE';
+}
+
+export interface RefuseTruthOrChaosGroupDareCommandPayload {
+  readonly kind: 'REFUSE_TRUTH_OR_CHAOS_GROUP_DARE';
+}
+
 export type KnownGameCommandPayload =
   | DrawCardCommandPayload
   | PlayCardCommandPayload
@@ -201,7 +225,12 @@ export type KnownGameCommandPayload =
   | MarkDuelAnsweredLiveCommandPayload
   | DuelVoteCommandPayload
   | SelectMachiavelliEffectCommandPayload
-  | SelectTruthOrChaosQuestionCommandPayload;
+  | SelectTruthOrChaosQuestionCommandPayload
+  | SubmitTruthOrChaosChoiceCommandPayload
+  | SubmitTruthOrChaosGroupDareCommandPayload
+  | SubmitTruthOrChaosGroupDareResponseCommandPayload
+  | MarkTruthOrChaosGroupDareLiveCommandPayload
+  | RefuseTruthOrChaosGroupDareCommandPayload;
 
 export interface UnknownGameCommandPayload {
   readonly kind: string;

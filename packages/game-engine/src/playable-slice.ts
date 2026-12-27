@@ -50,6 +50,9 @@ import {
   selectParanoiaMode,
   selectParanoiaSource,
   selectTruthOrChaosQuestion,
+  submitTruthOrChaosChoice,
+  submitTruthOrChaosGroupDare,
+  respondTruthOrChaosGroupDare,
   finishPendingEffect,
   startNextForcedInteraction,
   submitEffectPrompt,
@@ -471,6 +474,11 @@ function effectDefinition(): EngineTransitionDefinition<GameCommandPayload, Soci
       else if (command.kind === 'DUEL_VOTE') applied = voteDuel(state, actorPlayerId, String(command.candidatePlayerId ?? ''));
       else if (command.kind === 'SELECT_MACHIAVELLI_EFFECT') applied = selectMachiavelliEffect(state, actorPlayerId, String(command.choice ?? ''), state.revision + 1);
       else if (command.kind === 'SELECT_TRUTH_OR_CHAOS_QUESTION') applied = selectTruthOrChaosQuestion(state, actorPlayerId, String(command.text ?? ''));
+      else if (command.kind === 'SUBMIT_TRUTH_OR_CHAOS_CHOICE') applied = submitTruthOrChaosChoice(state, actorPlayerId, String(command.choice ?? ''), authoritativeInputs.entropy);
+      else if (command.kind === 'SUBMIT_TRUTH_OR_CHAOS_GROUP_DARE') applied = submitTruthOrChaosGroupDare(state, actorPlayerId, String(command.text ?? ''));
+      else if (command.kind === 'SUBMIT_TRUTH_OR_CHAOS_GROUP_DARE_RESPONSE') applied = respondTruthOrChaosGroupDare(state, actorPlayerId, { kind: 'complete', mode: command.mode === 'speak' ? 'speak' : 'type', text: String(command.text ?? '') }, authoritativeInputs.entropy);
+      else if (command.kind === 'MARK_TRUTH_OR_CHAOS_GROUP_DARE_LIVE') applied = respondTruthOrChaosGroupDare(state, actorPlayerId, { kind: 'complete', mode: 'answered-live' }, authoritativeInputs.entropy);
+      else if (command.kind === 'REFUSE_TRUTH_OR_CHAOS_GROUP_DARE') applied = respondTruthOrChaosGroupDare(state, actorPlayerId, { kind: 'refuse' }, authoritativeInputs.entropy);
       else return { status: 'rejected', reason: 'UNSUPPORTED_COMMAND_FOR_P7A_SLICE' };
       if (applied.status === 'rejected') return applied;
       return { status: 'accepted', state: applied.state, effects: [{ kind: command.kind, playerId: actorPlayerId }] };
@@ -527,7 +535,12 @@ const EFFECT_COMMANDS = new Set([
   'MARK_DUEL_ANSWERED_LIVE',
   'DUEL_VOTE',
   'SELECT_MACHIAVELLI_EFFECT',
-  'SELECT_TRUTH_OR_CHAOS_QUESTION'
+  'SELECT_TRUTH_OR_CHAOS_QUESTION',
+  'SUBMIT_TRUTH_OR_CHAOS_CHOICE',
+  'SUBMIT_TRUTH_OR_CHAOS_GROUP_DARE',
+  'SUBMIT_TRUTH_OR_CHAOS_GROUP_DARE_RESPONSE',
+  'MARK_TRUTH_OR_CHAOS_GROUP_DARE_LIVE',
+  'REFUSE_TRUTH_OR_CHAOS_GROUP_DARE'
 ]);
 
 export function resolvePlayableEngineCommand(input: {
@@ -580,7 +593,15 @@ export function projectGameView(state: CanonicalGameState, playerId: PlayerId): 
       ? ['convert_the_weak', 'taboo_for_all', 'no_mercy', 'double_the_pressure', 'reverse_confession']
       : effect?.actorPlayerId === playerId && effect.stage === 'select-timer'
         ? ['challenger-selected']
-        : [];
+        : effect?.family === 'truth_or_chaos' && effect.stage === 'consensus' && effect.actorPlayerId !== playerId && !effect.answers[playerId]
+          ? ['yes', 'no']
+          : [];
+  const tocGroupDarePending = Boolean(
+    effect?.family === 'truth_or_chaos'
+    && effect.stage === 'group-dare-respond'
+    && effect.actorPlayerId !== playerId
+    && !effect.votes[playerId]
+  );
   const voteCandidates = effect?.stage === 'vote' && effect.family === 'duel' && playerId !== effect.actorPlayerId && playerId !== effect.targetPlayerId && !effect.votes[playerId]
     ? [effect.actorPlayerId, effect.targetPlayerId].filter((id): id is string => Boolean(id))
     : effect?.stage === 'vote' && effect.family === 'paranoia' && playerId !== effect.targetPlayerId && !effect.votes[playerId]
@@ -650,21 +671,26 @@ export function projectGameView(state: CanonicalGameState, playerId: PlayerId): 
       canAnswer: (social?.stage === 'respond' && social.targetPlayerId === playerId)
         || (effect?.stage === 'respond' && effect.targetPlayerId === playerId)
         || (effect?.family === 'duel' && ((effect.stage === 'challenger-answer' && effect.actorPlayerId === playerId) || (effect.stage === 'opponent-answer' && effect.targetPlayerId === playerId)))
-        || (effect?.family === 'paranoia' && effect.stage === 'respond' && effect.mode === 'stranger' && effect.targetPlayerId === playerId),
+        || (effect?.family === 'paranoia' && effect.stage === 'respond' && effect.mode === 'stranger' && effect.targetPlayerId === playerId)
+        || tocGroupDarePending,
       canPass: social?.stage === 'respond' && social.targetPlayerId === playerId && state.zones.drawPile.length >= 2,
       canNope: social?.stage === 'respond' && social.targetPlayerId === playerId && nopeCardIds.length > 0,
       nopeCardIds: social?.stage === 'respond' && social.targetPlayerId === playerId ? nopeCardIds : [],
       canRewind: social?.stage === 'prompt-preview' && social.actorPlayerId === playerId && social.prompt?.source === 'roulette' && !(state.rewindUsedPlayerIds ?? []).includes(playerId),
       canFlag: Boolean(social?.prompt) && (social?.actorPlayerId === playerId || social?.targetPlayerId === playerId),
       canSelectEffectTarget: Boolean(effect?.stage === 'select-target' && effect.actorPlayerId === playerId),
-      canSubmitEffectPrompt: Boolean(effect?.stage === 'prompt' && effect.actorPlayerId === playerId),
+      canSubmitEffectPrompt: Boolean((effect?.stage === 'prompt' || (effect?.family === 'truth_or_chaos' && effect.stage === 'group-dare-prompt')) && effect.actorPlayerId === playerId),
       canSelectEffectChoice: effectChoices.length > 0,
       effectChoices,
       canAnswerEffect: Boolean(
         (effect?.stage === 'respond' && effect.targetPlayerId === playerId)
         || (effect?.family === 'duel' && ((effect.stage === 'challenger-answer' && effect.actorPlayerId === playerId) || (effect.stage === 'opponent-answer' && effect.targetPlayerId === playerId)))
+        || tocGroupDarePending
       ),
-      canRefuseEffect: Boolean(effect?.family === 'taboo' && effect.stage === 'respond' && effect.targetPlayerId === playerId),
+      canRefuseEffect: Boolean(
+        (effect?.family === 'taboo' && effect.stage === 'respond' && effect.targetPlayerId === playerId)
+        || (tocGroupDarePending && state.zones.drawPile.length >= 2)
+      ),
       canVote: voteCandidates.length > 0,
       voteCandidates,
       canNameAnswerPlayer: eligibleAnswerPlayerIds.length > 0,
@@ -691,6 +717,17 @@ export function projectGameView(state: CanonicalGameState, playerId: PlayerId): 
       publicPrompt: null,
       privatePrompt: null,
       publicResult: state.lastChaosResult.chaosEffect,
+      blockedReason: null,
+      duelWinnerPlayerId: null
+    } : !social && state.lastTruthOrChaosResult && state.zones.discardPile.at(-1) === state.lastTruthOrChaosResult.cardInstanceId ? {
+      family: 'truth_or_chaos',
+      stage: 'resolved',
+      actorPlayerId: state.lastTruthOrChaosResult.actorPlayerId,
+      targetPlayerId: null,
+      secondaryPlayerId: null,
+      publicPrompt: null,
+      privatePrompt: null,
+      publicResult: state.lastTruthOrChaosResult.outcome,
       blockedReason: null,
       duelWinnerPlayerId: null
     } : !social && state.lastDuelResult ? {

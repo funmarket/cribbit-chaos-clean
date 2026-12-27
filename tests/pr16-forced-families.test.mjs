@@ -105,14 +105,19 @@ test('a player with no legal hand play can draw and resolve TAG, Hijack, Taboo, 
   assert.equal(chosen.state.convertedSkipToDraw, true);
 });
 
-test('Chaos resolves immediately while Truth or Chaos and Reverse Confession stop at remaining unimplemented gates', () => {
+test('Chaos and Truth or Chaos resolve cleanly while Reverse Confession stops at remaining unimplemented gate', () => {
   const chaos = draw(table('chaos_01'));
   assert.equal(chaos.status, 'accepted');
   assert.equal(chaos.state.pendingEffect, null);
   assert.ok(chaos.state.lastChaosResult?.chaosEffect === 'blind_swap' || chaos.state.lastChaosResult?.chaosEffect === 'reverse_order');
   const toc = draw(table('truth_or_chaos_01'));
   const asked = apply(toc.state, 'p1', { kind: 'SELECT_TRUTH_OR_CHAOS_QUESTION', text: 'YES or NO: do you like this table question?' });
-  assert.equal(asked.state.pendingEffect?.blockedReason, 'RULE-TRUTH-OR-CHAOS-016');
+  assert.equal(asked.status, 'accepted');
+  assert.equal(asked.state.pendingEffect?.stage, 'consensus');
+  const p2Choice = apply(asked.state, 'p2', { kind: 'SUBMIT_TRUTH_OR_CHAOS_CHOICE', choice: 'yes' });
+  const p3Choice = apply(p2Choice.state, 'p3', { kind: 'SUBMIT_TRUTH_OR_CHAOS_CHOICE', choice: 'yes' });
+  assert.equal(p3Choice.status, 'accepted');
+  assert.equal(p3Choice.state.pendingEffect, null);
   const confession = draw(table('reverse_confession_01'));
   const target = apply(confession.state, 'p1', { kind: 'SELECT_EFFECT_TARGET', targetPlayerId: 'p2' });
   const prompt = apply(target.state, 'p1', { kind: 'SUBMIT_EFFECT_PROMPT', text: 'Give one confession about yourself.' });

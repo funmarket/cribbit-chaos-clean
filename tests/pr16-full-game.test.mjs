@@ -22,6 +22,12 @@ function effectActor(projection, state) {
   if (effect.stage === 'name-answer-player' || (effect.stage === 'respond' && effect.family !== 'duel')) return effect.targetPlayerId;
   if (effect.stage === 'classic-decision') return effect.secondaryPlayerId;
   if (effect.stage === 'opponent-answer') return effect.targetPlayerId;
+  if (effect.stage === 'consensus' && effect.family === 'truth_or_chaos') {
+    return state.players.map((player) => player.playerId).find((playerId) => playerId !== effect.actorPlayerId && !effect.answers[playerId]) ?? null;
+  }
+  if (effect.stage === 'group-dare-respond' && effect.family === 'truth_or_chaos') {
+    return state.players.map((player) => player.playerId).find((playerId) => playerId !== effect.actorPlayerId && !effect.votes[playerId]) ?? null;
+  }
   if (effect.stage === 'vote') {
     return state.players.map((player) => player.playerId).find((playerId) => !effect.votes[playerId] && playerId !== effect.targetPlayerId && (effect.family !== 'duel' || playerId !== effect.actorPlayerId)) ?? null;
   }
@@ -43,10 +49,13 @@ function commandFromProjection(projection, state, actorPlayerId) {
   if (actions.canSelectEffectChoice && projection.effect?.family === 'paranoia') return { kind: 'SELECT_PARANOIA_MODE', mode: 'classic' };
   if (actions.canSelectEffectChoice && projection.effect?.family === 'duel') return { kind: 'SELECT_DUEL_TIMER', timerChoice: 'challenger-selected' };
   if (actions.canSelectEffectChoice && projection.effect?.family === 'machiavelli') return { kind: 'SELECT_MACHIAVELLI_EFFECT', choice: 'convert_the_weak' };
+  if (actions.canSelectEffectChoice && projection.effect?.family === 'truth_or_chaos') return { kind: 'SUBMIT_TRUTH_OR_CHAOS_CHOICE', choice: 'yes' };
   if (actions.canNameAnswerPlayer) return { kind: 'NAME_PARANOIA_ANSWER_PLAYER', playerId: actions.eligibleAnswerPlayerIds.find((playerId) => playerId !== projection.effect?.actorPlayerId) ?? actions.eligibleAnswerPlayerIds[0] };
   if (actions.canDecideReveal) return { kind: 'DECIDE_PARANOIA_REVEAL', reveal: true };
+  if (actions.canSubmitEffectPrompt && projection.effect?.family === 'truth_or_chaos' && projection.effect?.stage === 'group-dare-prompt') return { kind: 'SUBMIT_TRUTH_OR_CHAOS_GROUP_DARE', text: 'Everyone complete this collective table dare.' };
   if (actions.canSubmitEffectPrompt) return { kind: 'SUBMIT_EFFECT_PROMPT', text: 'Please answer this table prompt now.' };
-  if (actions.canRefuseEffect) return { kind: 'ANSWER_TABOO_YES' };
+  if (actions.canRefuseEffect && projection.effect?.family === 'taboo') return { kind: 'ANSWER_TABOO_YES' };
+  if (actions.canAnswer && projection.effect?.family === 'truth_or_chaos' && projection.effect?.stage === 'group-dare-respond') return { kind: 'MARK_TRUTH_OR_CHAOS_GROUP_DARE_LIVE' };
   if (actions.canAnswer && projection.effect?.family === 'duel') return { kind: 'MARK_DUEL_ANSWERED_LIVE' };
   if (actions.canAnswer && projection.effect?.family === 'taboo') return { kind: 'ANSWER_TABOO_YES' };
   if (actions.canAnswer && projection.effect?.family === 'dig_me') return { kind: 'SUBMIT_DIG_ME_ANSWER', text: 'A written table answer.' };

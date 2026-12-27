@@ -32,19 +32,27 @@ export function renderEffectControls(projection: GameViewProjection, surface: 'w
     parts.push(`<button class="${buttonClass}" type="button" data-action="select-prompt-source" data-prompt-source="roulette">Roulette</button>`);
     parts.push(`<button class="${buttonClass}" type="button" data-action="select-prompt-source" data-prompt-source="manual">Manual</button>`);
   }
-  if (actions.canSubmitManualPrompt || actions.canSubmitEffectPrompt || actions.canAnswerEffect) {
+  if (actions.canSubmitManualPrompt || actions.canSubmitEffectPrompt || (actions.canAnswerEffect && projection.effect?.family !== 'taboo')) {
     const formKind = actions.canSubmitManualPrompt || actions.canSubmitEffectPrompt ? 'prompt' : 'answer';
     parts.push(`<form data-effect-form="${formKind}"><input name="text" minlength="1" required /><button class="${buttonClass}" type="submit">Submit</button></form>`);
   }
   if (actions.canCommitPrompt) {
     parts.push(`<button class="${buttonClass}" type="button" data-action="commit-social-prompt">Reveal prompt</button>`);
   }
-  if (actions.canAnswer) {
+  const canAnswerLive = actions.canAnswer && (
+    projection.social?.stage === 'respond'
+    || projection.effect?.family === 'duel'
+    || (projection.effect?.family === 'truth_or_chaos' && projection.effect.stage === 'group-dare-respond')
+  );
+  if (canAnswerLive) {
     parts.push(`<button class="${buttonClass}" type="button" data-action="answer-live">Answered live</button>`);
   }
-  if (actions.canRefuseEffect) {
+  if (actions.canRefuseEffect && projection.effect?.family === 'taboo') {
     parts.push(`<button class="${buttonClass}" type="button" data-action="answer-taboo-yes">YES</button>`);
     parts.push(`<button class="${buttonClass}" type="button" data-action="refuse-taboo">Draw 2</button>`);
+  }
+  if (actions.canRefuseEffect && projection.effect?.family === 'truth_or_chaos') {
+    parts.push(`<button class="${buttonClass}" type="button" data-action="refuse-group-dare">Refuse (Draw 2)</button>`);
   }
   if (actions.canSelectEffectChoice) {
     parts.push(actions.effectChoices.map((choice) =>
@@ -67,6 +75,9 @@ export function renderEffectControls(projection: GameViewProjection, surface: 'w
   }
   if (projection.effect?.stage === 'resolved' && projection.effect.family === 'chaos' && projection.effect.publicResult) {
     parts.push(`<p data-chaos-recap>Chaos resolved: ${projection.effect.publicResult === 'blind_swap' ? 'Blind Swap (3 cards passed left)' : 'Reverse Order'}</p>`);
+  }
+  if (projection.effect?.stage === 'resolved' && projection.effect.family === 'truth_or_chaos' && projection.effect.publicResult) {
+    parts.push(`<p data-toc-recap>Truth or Chaos resolved: ${projection.effect.publicResult === 'unanimous' ? 'Unanimous agreement (no penalty)' : 'Group Dare completed'}</p>`);
   }
   if (projection.effect?.stage === 'resolved' && projection.effect.family === 'duel') {
     parts.push(`<p data-duel-recap>${projection.effect.duelWinnerPlayerId ? `Duel recap winner: ${escapeHtml(playerLabel(projection, projection.effect.duelWinnerPlayerId))}` : 'Duel recap: no Duel winner'}</p>`);

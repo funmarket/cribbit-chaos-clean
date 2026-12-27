@@ -33,7 +33,19 @@ function holdCard(state: CanonicalGameState, actorPlayerId: PlayerId, cardInstan
   };
 }
 
-function openEffect(state: CanonicalGameState, effect: CanonicalPendingEffect): CanonicalGameState {
+function openEffect(
+  state: CanonicalGameState,
+  effect: CanonicalPendingEffect,
+  stageOptions: {
+    readonly eligibleParticipantIds?: readonly PlayerId[];
+    readonly pendingParticipantIds?: readonly PlayerId[];
+    readonly acceptedSubmissions?: readonly { readonly submissionId: string; readonly participantId: PlayerId; readonly payload: unknown }[];
+    readonly deadlineId?: string | null;
+    readonly completionPolicyRef?: string;
+  } = {}
+): CanonicalGameState {
+  const eligible = stageOptions.eligibleParticipantIds ?? [effect.actorPlayerId];
+  const pending = stageOptions.pendingParticipantIds ?? eligible;
   return {
     ...state,
     pendingEffect: effect,
@@ -41,11 +53,11 @@ function openEffect(state: CanonicalGameState, effect: CanonicalPendingEffect): 
       rootFlowId: `${effect.family}:${effect.cardInstanceId}`,
       stage: {
         stageId: `${effect.family}:${effect.stage}:${effect.cardInstanceId}`,
-        eligibleParticipantIds: [effect.actorPlayerId],
-        acceptedSubmissions: [],
-        pendingParticipantIds: [effect.actorPlayerId],
-        deadlineId: null,
-        completionPolicyRef: `RULE-${effect.family.toUpperCase().replaceAll('_', '-')}`
+        eligibleParticipantIds: eligible,
+        acceptedSubmissions: stageOptions.acceptedSubmissions ?? [],
+        pendingParticipantIds: pending,
+        deadlineId: stageOptions.deadlineId ?? null,
+        completionPolicyRef: stageOptions.completionPolicyRef ?? `RULE-${effect.family.toUpperCase().replaceAll('_', '-')}`
       },
       continuationIds: []
     },
@@ -545,14 +557,243 @@ export function selectMachiavelliEffect(state: CanonicalGameState, actorPlayerId
 export function selectTruthOrChaosQuestion(state: CanonicalGameState, actorPlayerId: PlayerId, promptText: string) {
   const effect = requireEffect(state, 'truth_or_chaos', 'select-source', actorPlayerId);
   if ('reason' in effect) return { status: 'rejected' as const, reason: effect.reason };
+  const cleaned = promptText.trim();
+  if (cleaned.length < 10) return { status: 'rejected' as const, reason: 'MANUAL_PROMPT_LENGTH_INVALID' };
+  const eligible = otherPlayers(state, effect.actorPlayerId);
   return {
     status: 'accepted' as const,
-    state: openEffect(state, {
-      ...effect,
-      promptText,
-      stage: 'unresolved-participants',
-      blockedReason: 'RULE-TRUTH-OR-CHAOS-016'
-    })
+    state: openEffect(
+      state,
+      {
+        ...effect,
+        promptText: cleaned,
+        stage: 'consensus',
+        answers: {},
+        votes: {},
+        blockedReason: null
+      },
+      {
+        eligibleParticipantIds: eligible,
+        pendingParticipantIds: eligible,
+        acceptedSubmissions: [],
+        completionPolicyRef: 'RULE-TRUTH-OR-CHAOS-016'
+      }
+    )
+  };
+}
+
+export function submitTruthOrChaosChoice(
+  state: CanonicalGameState,
+  actorPlayerId: PlayerId,
+  choice: string,
+  entropy?: number
+) {
+  const effect = state.pendingEffect;
+  if (!effect || effect.family !== 'truth_or_chaos' || effect.stage !== 'consensus') {
+    return { status: 'rejected' as const, reason: 'TRUTH_OR_CHAOS_CONSENSUS_NOT_OPEN' };
+  }
+  if (actorPlayerId === effect.actorPlayerId) {
+    return { status: 'rejected' as const, reason: 'INSTIGATOR_CANNOT_ANSWER' };
+  }
+  const eligible = otherPlayers(state, effect.actorPlayerId);
+  if (!eligible.includes(actorPlayerId)) {
+    return { status: 'rejected' as const, reason: 'NOT_ELIGIBLE_PARTICIPANT' };
+  }
+  if (effect.answers[actorPlayerId]) {
+    return { status: 'rejected' as const, reason: 'DUPLICATE_SUBMISSION' };
+  }
+  const normalized = choice.trim().toLowerCase();
+  if (normalized !== 'yes' && normalized !== 'no') {
+    return { status: 'rejected' as const, reason: 'INVALID_TRUTH_OR_CHAOS_CHOICE' };
+  }
+  const answers = { ...effect.answers, [actorPlayerId]: normalized };
+  const pending = eligible.filter((playerId) => !answers[playerId]);
+  const acceptedSubmissions = eligible
+    .filter((playerId) => Boolean(answers[playerId]))
+    .map((playerId) => ({
+      submissionId: `toc-choice:${effect.cardInstanceId}:${playerId}`,
+      participantId: playerId,
+      payload: { choice: answers[playerId] }
+    }));
+
+  if (pending.length > 0) {
+    return {
+      status: 'accepted' as const,
+      state: openEffect(
+        state,
+        { ...effect, answers, stage: 'consensus', blockedReason: null },
+        {
+          eligibleParticipantIds: eligible,
+          pendingParticipantIds: pending,
+          acceptedSubmissions,
+          completionPolicyRef: 'RULE-TRUTH-OR-CHAOS-016'
+        }
+      )
+    };
+  }
+
+  const distinct = new Set(eligible.map((playerId) => answers[playerId]));
+  if (distinct.size <= 1) {
+    const resolvedState: CanonicalGameState = {
+      ...state,
+      pendingEffect: { ...effect, answers, blockedReason: null },
+      lastTruthOrChaosResult: {
+        actorPlayerId: effect.actorPlayerId,
+        cardInstanceId: effect.cardInstanceId,
+        outcome: 'unanimous'
+      }
+    };
+    return {
+      status: 'accepted' as const,
+      state: finishPendingEffect(resolvedState, effect.actorPlayerId, { entropy })
+    };
+  }
+
+  return {
+    status: 'accepted' as const,
+    state: openEffect(
+      state,
+      {
+        ...effect,
+        answers,
+        votes: {},
+        stage: 'group-dare-prompt',
+        blockedReason: null
+      },
+      {
+        eligibleParticipantIds: [effect.actorPlayerId],
+        pendingParticipantIds: [effect.actorPlayerId],
+        acceptedSubmissions: [],
+        completionPolicyRef: 'RULE-TRUTH-OR-CHAOS-015'
+      }
+    )
+  };
+}
+
+export function submitTruthOrChaosGroupDare(
+  state: CanonicalGameState,
+  actorPlayerId: PlayerId,
+  text: string
+) {
+  const effect = requireEffect(state, 'truth_or_chaos', 'group-dare-prompt', actorPlayerId);
+  if ('reason' in effect) return { status: 'rejected' as const, reason: effect.reason };
+  const cleaned = text.trim();
+  if (cleaned.length < 10) return { status: 'rejected' as const, reason: 'MANUAL_PROMPT_LENGTH_INVALID' };
+  const eligible = otherPlayers(state, effect.actorPlayerId);
+  return {
+    status: 'accepted' as const,
+    state: openEffect(
+      state,
+      {
+        ...effect,
+        promptText: cleaned,
+        votes: {},
+        stage: 'group-dare-respond',
+        blockedReason: null
+      },
+      {
+        eligibleParticipantIds: eligible,
+        pendingParticipantIds: eligible,
+        acceptedSubmissions: [],
+        completionPolicyRef: 'RULE-TRUTH-OR-CHAOS-015'
+      }
+    )
+  };
+}
+
+export function respondTruthOrChaosGroupDare(
+  state: CanonicalGameState,
+  actorPlayerId: PlayerId,
+  response:
+    | { readonly kind: 'complete'; readonly mode: 'type' | 'speak' | 'answered-live'; readonly text?: string }
+    | { readonly kind: 'refuse' },
+  entropy?: number
+) {
+  const effect = state.pendingEffect;
+  if (!effect || effect.family !== 'truth_or_chaos' || effect.stage !== 'group-dare-respond') {
+    return { status: 'rejected' as const, reason: 'TRUTH_OR_CHAOS_GROUP_DARE_NOT_OPEN' };
+  }
+  if (actorPlayerId === effect.actorPlayerId) {
+    return { status: 'rejected' as const, reason: 'INSTIGATOR_CANNOT_RESPOND' };
+  }
+  const eligible = otherPlayers(state, effect.actorPlayerId);
+  if (!eligible.includes(actorPlayerId)) {
+    return { status: 'rejected' as const, reason: 'NOT_ELIGIBLE_PARTICIPANT' };
+  }
+  if (effect.votes[actorPlayerId]) {
+    return { status: 'rejected' as const, reason: 'DUPLICATE_SUBMISSION' };
+  }
+
+  let workingState = state;
+  let outcomeValue: 'completed' | 'refused';
+  if (response.kind === 'complete') {
+    const trimmed = response.text?.trim() ?? '';
+    if ((response.mode === 'type' || response.mode === 'speak') && !trimmed) {
+      return { status: 'rejected' as const, reason: 'ANSWER_TEXT_REQUIRED' };
+    }
+    outcomeValue = 'completed';
+    workingState = {
+      ...workingState,
+      sealedAnswers: [
+        ...(workingState.sealedAnswers ?? []),
+        {
+          family: 'truth_or_chaos',
+          playerId: actorPlayerId,
+          mode: response.mode,
+          text: response.mode === 'answered-live' ? null : trimmed
+        }
+      ]
+    };
+  } else {
+    const acquired = acquirePhysicalDraws({
+      state: workingState,
+      playerId: actorPlayerId,
+      count: 2,
+      acquisition: 'penalty-draw'
+    });
+    if (acquired.status === 'rejected') return acquired;
+    workingState = acquired.result.state;
+    outcomeValue = 'refused';
+  }
+
+  const votes = { ...effect.votes, [actorPlayerId]: outcomeValue };
+  const pending = eligible.filter((playerId) => !votes[playerId]);
+  const acceptedSubmissions = eligible
+    .filter((playerId) => Boolean(votes[playerId]))
+    .map((playerId) => ({
+      submissionId: `toc-group-dare:${effect.cardInstanceId}:${playerId}`,
+      participantId: playerId,
+      payload: { outcome: votes[playerId] }
+    }));
+
+  if (pending.length > 0) {
+    return {
+      status: 'accepted' as const,
+      state: openEffect(
+        workingState,
+        { ...effect, votes, stage: 'group-dare-respond', blockedReason: null },
+        {
+          eligibleParticipantIds: eligible,
+          pendingParticipantIds: pending,
+          acceptedSubmissions,
+          completionPolicyRef: 'RULE-TRUTH-OR-CHAOS-015'
+        }
+      )
+    };
+  }
+
+  const completedState: CanonicalGameState = {
+    ...workingState,
+    pendingEffect: { ...effect, votes, blockedReason: null },
+    lastTruthOrChaosResult: {
+      actorPlayerId: effect.actorPlayerId,
+      cardInstanceId: effect.cardInstanceId,
+      outcome: 'group-dare-resolved'
+    }
+  };
+  return {
+    status: 'accepted' as const,
+    state: finishPendingEffect(completedState, effect.actorPlayerId, { entropy })
   };
 }
 

@@ -135,7 +135,7 @@ export interface CanonicalGameState {
   } | null;
   readonly rewindUsedPlayerIds?: readonly PlayerId[];
   readonly sealedAnswers?: readonly {
-    readonly family: 'truth' | 'dare';
+    readonly family: 'truth' | 'dare' | 'truth_or_chaos' | 'reverse_confession';
     readonly playerId: PlayerId;
     readonly mode: 'type' | 'answered-live' | 'speak';
     readonly text: string | null;
@@ -159,6 +159,11 @@ export interface CanonicalGameState {
     readonly actorPlayerId: PlayerId;
     readonly chaosEffect: 'blind_swap' | 'reverse_order';
     readonly cardInstanceId: CardInstanceId;
+  } | null;
+  readonly lastTruthOrChaosResult?: {
+    readonly actorPlayerId: PlayerId;
+    readonly cardInstanceId: CardInstanceId;
+    readonly outcome: 'unanimous' | 'group-dare-resolved';
   } | null;
   readonly lastDuelResult?: {
     readonly challengerPlayerId: PlayerId;
