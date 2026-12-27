@@ -37,9 +37,9 @@ This file is a **rule authority registry**, not gameplay implementation. It repl
 | `RULE-TABOO` | Taboo | LOCKED |
 | `RULE-HIJACK` | Hijack | LOCKED |
 | `RULE-TAG` | TAG / TAG ALONG | LOCKED CORE |
-| `RULE-TRUTH-OR-CHAOS` | Truth or Chaos | LOCKED CORE / SOME DETAILS UNRESOLVED |
-| `RULE-CHAOS` | Chaos | LOCKED IDENTITY / CURRENT EFFECT CATALOGUE |
-| `RULE-BLIND-SWAP` | Chaos Effect: Blind Swap | LOCKED CORE |
+| `RULE-TRUTH-OR-CHAOS` | Truth or Chaos | LOCKED (OWNER SUPERSEDED 2026-12-27; NOPE ELIGIBILITY UNRESOLVED) |
+| `RULE-CHAOS` | Chaos | LOCKED (OWNER SUPERSEDED 2026-12-27; EXTRA CATALOGUE UNRESOLVED) |
+| `RULE-BLIND-SWAP` | Chaos Effect: Blind Swap | LOCKED (OWNER SUPERSEDED 2026-12-27) |
 | `RULE-CHAOS-REVERSE` | Chaos Effect: Reverse Order | LOCKED |
 | `RULE-MACHIAVELLI` | Machiavelli | LOCKED SIX-CHOICE MODEL |
 | `RULE-MACHIAVELLI-CONVERT` | Machiavelli: Convert the Weak | LOCKED |
@@ -50,7 +50,7 @@ This file is a **rule authority registry**, not gameplay implementation. It repl
 | `RULE-MACHIAVELLI-CONFESSION` | Machiavelli: Reverse Confession | LOCKED |
 | `RULE-GHOST` | Ghost | NEW LOCKED CORE / SOME DETAILS UNRESOLVED |
 | `RULE-DIG-ME` | DIG ME | LOCKED CORE |
-| `RULE-REVERSE-CONFESSION` | Reverse Confession | LOCKED CORE / RESOLUTION UNRESOLVED |
+| `RULE-REVERSE-CONFESSION` | Reverse Confession | LOCKED (OWNER SUPERSEDED 2026-12-27) |
 | `RULE-NOPE` | Nope | NEW NARROW ROLE |
 | `RULE-PASS` | Pass / Not for Me | LOCKED WHERE SPECIFIED |
 | `RULE-REWIND` | Rewind | LOCKED |
@@ -97,9 +97,39 @@ These clauses are **LOCKED owner corrections**. They supersede any older donor/r
 4. Forced-on-draw behavior begins only for qualifying cards acquired **after the game has started** through an actual draw, penalty draw, or other post-start acquisition that the applicable rule classifies as forced-on-draw.
 5. A Special card that entered the hand during the opening deal may later be played from hand according to the normal hand-play eligibility rules, including the rule that a Special card from hand cannot be stacked directly on a Special card played by the immediately preceding player.
 
+## Owner-approved rule decisions — 2026-12-27
+
+These clauses are **LOCKED owner decisions** explicitly approved by Bashir on December 27, 2026. They supersede the corresponding previously unresolved clauses while preserving their original permanent rule IDs.
+
+### Chaos — `RULE-CHAOS-005` / `RULE-BLIND-SWAP-006` / `RULE-BLIND-SWAP-007`
+
+1. (`RULE-CHAOS-005`) The server selects between **Blind Swap** and **Reverse Order** with equal probability (50% each).
+2. (`RULE-BLIND-SWAP-007`) Blind Swap routes every player's outgoing transfer to their **physical seat-left**, independent of current turn direction.
+3. (`RULE-BLIND-SWAP-006`) Every player transfers three randomly selected cards, or all cards they hold if they hold fewer than three.
+4. All transfers commit simultaneously. Transferred cards do not auto-trigger, and no mid-transfer winner is declared. The existing Chaos Reverse Order persistence and clearing lifecycle is preserved.
+
+### Truth or Chaos — `RULE-TRUTH-OR-CHAOS-015` / `RULE-TRUTH-OR-CHAOS-016`
+
+1. (`RULE-TRUTH-OR-CHAOS-016`) The instigator asks the question; all other eligible players answer privately and independently.
+2. Unanimous comparable answers succeed with no punishment. Disagreement triggers one collective group Dare.
+3. (`RULE-TRUTH-OR-CHAOS-015`) Each participant may refuse the group Dare individually, with exactly **Draw 2** as their penalty. Every required response and any resulting forced draw must resolve before continuation. No collective penalty applies for another player's refusal.
+
+### Reverse Confession — `RULE-REVERSE-CONFESSION-004`
+
+1. (`RULE-REVERSE-CONFESSION-004`) The selected target confesses about themselves, real or invented.
+2. The target never reveals which. Submission completes the effect through the canonical continuation.
+3. There is no truth/lie vote, invented penalty, or additional group phase.
+
+### Duel — `RULE-DUEL-003` / `RULE-TIMEOUT`
+
+1. (`RULE-DUEL-003`) The challenger chooses **15**, **30**, or **60** seconds per answer.
+2. (`RULE-TIMEOUT`) The server owns deadlines. Each duelist gets the selected duration for their answer.
+3. If an answer times out, the Duel resolves without a Duel winner, without a fabricated answer, and without any additional penalty.
+4. Locked group-vote rules (including ties and two-player Duels) are preserved. Duel recap scoring remains separate from actual game victory.
+
 ## Explicit unresolved registry
 
-The following remain unresolved and **must not receive implementation defaults** during P1 or by convenience in later phases: special Draw-card-family turn-loss detail; Taboo timeout; Hijack final-card boundary; TAG nesting; group-Dare refusal and instigator participation; Chaos weights, short-hand behavior and left behavior; Paranoia Spreads probabilities; Ghost penalty and old attack details; DIG ME refusal; Reverse Confession final response/resolution; Nope eligibility for Truth or Chaos; extra Chaos catalogue; Pulse tuning; and any other clause explicitly identified as unresolved in the clean authority documents.
+The following remain unresolved and **must not receive implementation defaults** during P1 or by convenience in later phases: special Draw-card-family turn-loss detail; Taboo timeout; Hijack final-card boundary; TAG nesting; Paranoia Spreads probabilities; Ghost penalty and old attack details; DIG ME refusal; Nope eligibility for Truth or Chaos; extra Chaos catalogue; Pulse tuning; Truth/Dare response timeout consequence; and any other clause explicitly identified as unresolved in the clean authority documents.
 
 ## P1 architecture invariants relevant to future rules
 

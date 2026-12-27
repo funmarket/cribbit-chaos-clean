@@ -26,9 +26,9 @@ Each ID is a source clause reference, not an approval flag. See gamerules.md and
 | 20 | Taboo — LOCKED | `RULE-TABOO` | 7 |
 | 21 | Hijack — LOCKED | `RULE-HIJACK` | 10 |
 | 22 | TAG / TAG ALONG — LOCKED CORE | `RULE-TAG` | 12 |
-| 23 | Truth or Chaos — LOCKED CORE / SOME DETAILS UNRESOLVED | `RULE-TRUTH-OR-CHAOS` | 16 |
-| 24 | Chaos — LOCKED IDENTITY / CURRENT EFFECT CATALOGUE | `RULE-CHAOS` | 5 |
-| 25 | Chaos Effect: Blind Swap — LOCKED CORE | `RULE-BLIND-SWAP` | 7 |
+| 23 | Truth or Chaos — LOCKED (2026-12-27; NOPE ELIGIBILITY UNRESOLVED) | `RULE-TRUTH-OR-CHAOS` | 16 |
+| 24 | Chaos — LOCKED (2026-12-27; EXTRA CATALOGUE UNRESOLVED) | `RULE-CHAOS` | 5 |
+| 25 | Chaos Effect: Blind Swap — LOCKED (2026-12-27) | `RULE-BLIND-SWAP` | 7 |
 | 26 | Chaos Effect: Reverse Order — LOCKED | `RULE-CHAOS-REVERSE` | 9 |
 | 27 | Machiavelli — LOCKED SIX-CHOICE MODEL | `RULE-MACHIAVELLI` | 6 |
 | 28 | Machiavelli: Convert the Weak — LOCKED | `RULE-MACHIAVELLI-CONVERT` | 7 |
@@ -39,7 +39,7 @@ Each ID is a source clause reference, not an approval flag. See gamerules.md and
 | 33 | Machiavelli: Reverse Confession — LOCKED | `RULE-MACHIAVELLI-CONFESSION` | 3 |
 | 34 | Ghost — NEW LOCKED CORE / SOME DETAILS UNRESOLVED | `RULE-GHOST` | 14 |
 | 35 | DIG ME — LOCKED CORE | `RULE-DIG-ME` | 8 |
-| 36 | Reverse Confession — LOCKED CORE / RESOLUTION UNRESOLVED | `RULE-REVERSE-CONFESSION` | 5 |
+| 36 | Reverse Confession — LOCKED (2026-12-27) | `RULE-REVERSE-CONFESSION` | 5 |
 | 37 | Nope — NEW NARROW ROLE | `RULE-NOPE` | 12 |
 | 38 | Pass / Not for Me — LOCKED WHERE SPECIFIED | `RULE-PASS` | 5 |
 | 39 | Rewind — LOCKED | `RULE-REWIND` | 3 |
