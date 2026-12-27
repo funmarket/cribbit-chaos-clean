@@ -71,9 +71,13 @@ export function beginForcedFamily(input: {
   }
   const held = holdCard(input.state, input.actorPlayerId, input.cardInstanceId, input.entry);
   if (input.family === 'chaos') {
+    const clearedDirection = held.chaosReverseActive
+      ? (held.turn?.direction === 'counterclockwise' ? 'clockwise' : 'counterclockwise')
+      : held.turn?.direction;
     const cleared = {
       ...held,
       chaosReverseActive: false,
+      turn: held.turn && clearedDirection ? { ...held.turn, direction: clearedDirection } : held.turn,
       persistentEffects: held.persistentEffects.filter((effect) => effect.effectKind !== 'chaos-reverse-order')
     };
     return openEffect(cleared, {
@@ -497,6 +501,39 @@ export function selectTruthOrChaosQuestion(state: CanonicalGameState, actorPlaye
       blockedReason: 'RULE-TRUTH-OR-CHAOS-016'
     })
   };
+}
+
+export function applyChaosReverseOrder(state: CanonicalGameState) {
+  const effect = state.pendingEffect;
+  if (!effect || effect.family !== 'chaos') return { status: 'rejected' as const, reason: 'CHAOS_NOT_ACTIVE' };
+  const nextDirection = state.turn?.direction === 'counterclockwise' ? 'clockwise' : 'counterclockwise';
+  const reversed: CanonicalGameState = {
+    ...state,
+    chaosReverseActive: true,
+    persistentEffects: [
+      ...state.persistentEffects.filter((entry) => entry.effectKind !== 'chaos-reverse-order'),
+      {
+        effectId: `chaos-reverse:${effect.cardInstanceId}`,
+        effectKind: 'chaos-reverse-order',
+        sourceCardInstanceId: effect.cardInstanceId,
+        subjectPlayerIds: state.players.map((player) => player.playerId),
+        deadlineId: null,
+        audience: { kind: 'public' }
+      }
+    ],
+    turn: state.turn ? { ...state.turn, direction: nextDirection } : state.turn,
+    pendingEffect: { ...effect, chaosEffect: 'reverse_order', blockedReason: null }
+  };
+  return { status: 'accepted' as const, state: finishPendingEffect(reversed, effect.actorPlayerId) };
+}
+
+export function applyBlindSwap(state: CanonicalGameState, entropy: number) {
+  const effect = state.pendingEffect;
+  if (!effect || effect.family !== 'chaos') return { status: 'rejected' as const, reason: 'CHAOS_NOT_ACTIVE' };
+  if (state.players.some((player) => (state.zones.hands[player.playerId] ?? []).length < 3)) {
+    return { status: 'rejected' as const, reason: 'RULE-BLIND-SWAP-006' };
+  }
+  return { status: 'rejected' as const, reason: 'RULE-BLIND-SWAP-007', entropy };
 }
 
 export function applyChaosEffect(state: CanonicalGameState, entropy: number) {

@@ -156,6 +156,24 @@ test('constructed full-deck game with supported specials reaches one winner and 
   assert.ok(result.seenFamilies.size > 0);
 });
 
+test('release acceptance requires every seeded shuffled 133-card game to reach a legitimate winner', () => {
+  const failures = [];
+  for (let seed = 1; seed <= 12; seed += 1) {
+    const deck = [...canonicalDeckInstanceIds()];
+    let entropy = seed;
+    for (let index = deck.length - 1; index > 0; index -= 1) {
+      entropy = (entropy * 1664525 + 1013904223) >>> 0;
+      const swap = entropy % (index + 1);
+      [deck[index], deck[swap]] = [deck[swap], deck[index]];
+    }
+    const result = playUntilTerminal(deck);
+    if (result.status !== 'winner' || result.state.winnerBoundary.status !== 'declared' || result.state.pendingEffect || result.state.pendingSocial) {
+      failures.push({ seed, status: result.status, reason: result.reason ?? null, pendingEffect: result.state.pendingEffect?.family ?? null, pendingSocial: result.state.pendingSocial?.family ?? null });
+    }
+  }
+  assert.deepEqual(failures, [], JSON.stringify(failures));
+});
+
 test('shuffled full-deck games are reported as winners or blocked, never as silent passes', () => {
   const blocked = [];
   let winners = 0;
