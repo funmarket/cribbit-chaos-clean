@@ -324,10 +324,65 @@ export function createNodeApiHandler({
         return;
       }
 
+      const createCommandService = () => createGameCommandService({
+        auth: { async authenticate(authInput) {
+          return typeof authInput === 'object' && authInput !== null && 'userId' in authInput && typeof authInput.userId === 'string'
+            ? { principalId: authInput.userId }
+            : null;
+        } },
+        transactions: transactions(),
+        resolver: { async resolve(input) {
+          const family = input.state.pendingSocial?.family
+            ?? (input.command.kind.includes('DARE') ? 'dare' : input.command.kind.includes('TRUTH') ? 'truth' : null);
+          const needsRoulette = input.command.kind === 'SELECT_TRUTH_PROMPT_SOURCE'
+            || input.command.kind === 'SELECT_DARE_PROMPT_SOURCE'
+            || input.command.kind === 'REWIND_PROMPT';
+          const roulettePrompt = needsRoulette && family
+            ? selectRoulettePrompt({
+                family,
+                playerCount: input.state.players.length,
+                entropy: input.state.revision + input.actorPlayerId.length + (input.state.pendingSocial?.cardInstanceId.length ?? 0),
+                excludePromptId: input.command.kind === 'REWIND_PROMPT' ? input.state.pendingSocial?.prompt?.promptId ?? null : null
+              })
+            : null;
+          return resolvePlayableEngineCommand({
+            actorPlayerId: input.actorPlayerId,
+            command: input.command,
+            roulettePrompt,
+            entropy: randomInt(0, 0x7fffffff),
+            nowEpochMs: Date.now()
+          });
+        } }
+      });
+
       if (route && request.method === 'GET' && route.action === 'projection') {
         const context = await requireUser();
-        const loaded = await sessionStore().loadForPrincipal(route.sessionId, context.userId);
+        let loaded = await sessionStore().loadForPrincipal(route.sessionId, context.userId);
         if (!loaded) { sendJson(response, 403, { ok: false, code: 'NOT_SESSION_MEMBER' }); return; }
+        const now = Date.now();
+        const dueDuelDeadline = loaded.state.pendingEffect?.family === 'duel'
+          && (loaded.state.pendingEffect.stage === 'challenger-answer' || loaded.state.pendingEffect.stage === 'opponent-answer')
+          ? loaded.state.deadlines.find((entry) => entry.owner.kind === 'stage' && entry.owner.refId === loaded?.state.rootFlow?.stage.stageId && entry.dueAtEpochMs <= now)
+          : undefined;
+        if (dueDuelDeadline) {
+          const timeoutCommand: GameCommandPayload = { kind: 'APPLY_DEADLINE_TIMEOUT', deadlineId: dueDuelDeadline.deadlineId };
+          const timedOut = await createCommandService().execute({
+            authInput: { userId: context.userId },
+            envelope: {
+              commandId: `duel-timeout:${route.sessionId}:${dueDuelDeadline.deadlineId}`,
+              commandFingerprint: stableFingerprint(timeoutCommand),
+              sessionId: route.sessionId,
+              expectedRevision: loaded.state.revision,
+              command: timeoutCommand
+            }
+          });
+          if (timedOut.status === 'accepted') {
+            sendJson(response, 200, { projection: timedOut.projection });
+            return;
+          }
+          loaded = await sessionStore().loadForPrincipal(route.sessionId, context.userId);
+          if (!loaded) { sendJson(response, 403, { ok: false, code: 'NOT_SESSION_MEMBER' }); return; }
+        }
         sendJson(response, 200, { projection: loaded.projection });
         return;
       }
@@ -348,36 +403,7 @@ export function createNodeApiHandler({
           return;
         }
         const commandId = body.commandId ?? randomUUID();
-        const service = createGameCommandService({
-          auth: { async authenticate(authInput) {
-            return typeof authInput === 'object' && authInput !== null && 'userId' in authInput && typeof authInput.userId === 'string'
-              ? { principalId: authInput.userId }
-              : null;
-          } },
-          transactions: transactions(),
-          resolver: { async resolve(input) {
-            const family = input.state.pendingSocial?.family
-              ?? (input.command.kind.includes('DARE') ? 'dare' : input.command.kind.includes('TRUTH') ? 'truth' : null);
-            const needsRoulette = input.command.kind === 'SELECT_TRUTH_PROMPT_SOURCE'
-              || input.command.kind === 'SELECT_DARE_PROMPT_SOURCE'
-              || input.command.kind === 'REWIND_PROMPT';
-            const roulettePrompt = needsRoulette && family
-              ? selectRoulettePrompt({
-                  family,
-                  playerCount: input.state.players.length,
-                  entropy: input.state.revision + input.actorPlayerId.length + (input.state.pendingSocial?.cardInstanceId.length ?? 0),
-                  excludePromptId: input.command.kind === 'REWIND_PROMPT' ? input.state.pendingSocial?.prompt?.promptId ?? null : null
-                })
-              : null;
-            return resolvePlayableEngineCommand({
-              actorPlayerId: input.actorPlayerId,
-              command: input.command,
-              roulettePrompt,
-              entropy: randomInt(0, 0x7fffffff),
-              nowEpochMs: Date.now()
-            });
-          } }
-        });
+        const service = createCommandService();
         const result = await service.execute({
           authInput: { userId: context.userId },
           envelope: {

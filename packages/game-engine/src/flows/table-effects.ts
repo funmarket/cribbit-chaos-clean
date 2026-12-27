@@ -430,44 +430,149 @@ export function selectDuelSource(state: CanonicalGameState, actorPlayerId: Playe
   return { status: 'accepted' as const, state: openEffect(state, { ...effect, promptText, stage: 'select-target' }) };
 }
 
-export function selectDuelTimer(state: CanonicalGameState, actorPlayerId: PlayerId, timerChoice: string) {
+export const APPROVED_DUEL_TIMER_SECONDS = [15, 30, 60] as const;
+
+function parseDuelTimerSeconds(timerChoice: unknown): 15 | 30 | 60 | null {
+  const normalized = typeof timerChoice === 'number' ? String(timerChoice) : typeof timerChoice === 'string' ? timerChoice.trim() : '';
+  if (normalized === '15') return 15;
+  if (normalized === '30') return 30;
+  if (normalized === '60') return 60;
+  return null;
+}
+
+function withoutStageDeadlines(state: CanonicalGameState) {
+  return state.deadlines.filter((deadline) => deadline.owner.kind !== 'stage');
+}
+
+export function selectDuelTimer(
+  state: CanonicalGameState,
+  actorPlayerId: PlayerId,
+  timerChoice: string | number,
+  nowEpochMs: number
+) {
   const effect = state.pendingEffect;
   if (!effect || effect.family !== 'duel' || effect.stage !== 'select-timer') return { status: 'rejected' as const, reason: 'DUEL_TIMER_NOT_OPEN' };
   if (effect.actorPlayerId !== actorPlayerId) return { status: 'rejected' as const, reason: 'NOT_EFFECT_ACTOR' };
-  if (!timerChoice.trim()) return { status: 'rejected' as const, reason: 'DUEL_TIMER_REQUIRED' };
-  // RULE-DUEL-003 locks challenger selection, but no approved duration catalogue exists.
-  // Do not invent seconds or a fake countdown. Record the challenger choice and continue.
-  return { status: 'accepted' as const, state: openEffect(state, { ...effect, mode: timerChoice.trim(), stage: 'challenger-answer' }) };
+  const seconds = parseDuelTimerSeconds(timerChoice);
+  if (seconds === null) return { status: 'rejected' as const, reason: 'INVALID_DUEL_TIMER' };
+  const stageId = `duel:challenger-answer:${effect.cardInstanceId}`;
+  const deadlineId = `duel-challenger:${effect.cardInstanceId}:${state.revision}`;
+  const dueAtEpochMs = nowEpochMs + seconds * 1000;
+  const withDeadline: CanonicalGameState = {
+    ...state,
+    deadlines: [
+      ...withoutStageDeadlines(state),
+      {
+        deadlineId,
+        dueAtEpochMs,
+        owner: { kind: 'stage', refId: stageId },
+        audience: { kind: 'public' }
+      }
+    ]
+  };
+  return {
+    status: 'accepted' as const,
+    state: openEffect(
+      withDeadline,
+      { ...effect, mode: String(seconds), stage: 'challenger-answer', blockedReason: null },
+      {
+        eligibleParticipantIds: [effect.actorPlayerId],
+        pendingParticipantIds: [effect.actorPlayerId],
+        acceptedSubmissions: [],
+        deadlineId,
+        completionPolicyRef: 'RULE-DUEL-003'
+      }
+    )
+  };
 }
 
-export function answerDuel(state: CanonicalGameState, actorPlayerId: PlayerId, text: string) {
+function openDuelOpponentAnswer(
+  state: CanonicalGameState,
+  effect: CanonicalPendingEffect,
+  answers: Readonly<Record<PlayerId, string>>,
+  nowEpochMs: number
+) {
+  const seconds = parseDuelTimerSeconds(effect.mode) ?? 30;
+  const targetPlayerId = effect.targetPlayerId;
+  const stageId = `duel:opponent-answer:${effect.cardInstanceId}`;
+  const deadlineId = `duel-opponent:${effect.cardInstanceId}:${state.revision}`;
+  const dueAtEpochMs = nowEpochMs + seconds * 1000;
+  const withDeadline: CanonicalGameState = {
+    ...state,
+    deadlines: [
+      ...withoutStageDeadlines(state),
+      {
+        deadlineId,
+        dueAtEpochMs,
+        owner: { kind: 'stage', refId: stageId },
+        audience: { kind: 'public' }
+      }
+    ]
+  };
+  return {
+    status: 'accepted' as const,
+    state: openEffect(
+      withDeadline,
+      { ...effect, answers, stage: 'opponent-answer', blockedReason: null },
+      {
+        eligibleParticipantIds: targetPlayerId ? [targetPlayerId] : [],
+        pendingParticipantIds: targetPlayerId ? [targetPlayerId] : [],
+        acceptedSubmissions: [],
+        deadlineId,
+        completionPolicyRef: 'RULE-DUEL-003'
+      }
+    )
+  };
+}
+
+export function answerDuel(
+  state: CanonicalGameState,
+  actorPlayerId: PlayerId,
+  text: string,
+  nowEpochMs: number,
+  entropy?: number
+) {
   const effect = state.pendingEffect;
   if (!effect || effect.family !== 'duel') return { status: 'rejected' as const, reason: 'DUEL_NOT_ACTIVE' };
   if (!text.trim()) return { status: 'rejected' as const, reason: 'ANSWER_TEXT_REQUIRED' };
   if (effect.stage === 'challenger-answer' && effect.actorPlayerId === actorPlayerId) {
-    return { status: 'accepted' as const, state: openEffect(state, { ...effect, answers: { ...effect.answers, [actorPlayerId]: text.trim() }, stage: 'opponent-answer' }) };
+    return openDuelOpponentAnswer(state, effect, { ...effect.answers, [actorPlayerId]: text.trim() }, nowEpochMs);
   }
   if (effect.stage === 'opponent-answer' && effect.targetPlayerId === actorPlayerId) {
-    return finishDuelAnswers(state, effect, { ...effect.answers, [actorPlayerId]: text.trim() });
+    return finishDuelAnswers(state, effect, { ...effect.answers, [actorPlayerId]: text.trim() }, entropy);
   }
   return { status: 'rejected' as const, reason: 'DUEL_ANSWER_NOT_OPEN' };
 }
 
-export function markDuelAnsweredLive(state: CanonicalGameState, actorPlayerId: PlayerId) {
+export function markDuelAnsweredLive(
+  state: CanonicalGameState,
+  actorPlayerId: PlayerId,
+  nowEpochMs: number,
+  entropy?: number
+) {
   const effect = state.pendingEffect;
   if (!effect || effect.family !== 'duel') return { status: 'rejected' as const, reason: 'DUEL_NOT_ACTIVE' };
   if (effect.stage === 'challenger-answer' && effect.actorPlayerId === actorPlayerId) {
-    return { status: 'accepted' as const, state: openEffect(state, { ...effect, answers: { ...effect.answers, [actorPlayerId]: 'answered-live' }, stage: 'opponent-answer' }) };
+    return openDuelOpponentAnswer(state, effect, { ...effect.answers, [actorPlayerId]: 'answered-live' }, nowEpochMs);
   }
   if (effect.stage === 'opponent-answer' && effect.targetPlayerId === actorPlayerId) {
-    return finishDuelAnswers(state, effect, { ...effect.answers, [actorPlayerId]: 'answered-live' });
+    return finishDuelAnswers(state, effect, { ...effect.answers, [actorPlayerId]: 'answered-live' }, entropy);
   }
   return { status: 'rejected' as const, reason: 'DUEL_ANSWER_NOT_OPEN' };
 }
 
-function finishDuelAnswers(state: CanonicalGameState, effect: CanonicalPendingEffect, answers: Readonly<Record<PlayerId, string>>) {
+function finishDuelAnswers(
+  state: CanonicalGameState,
+  effect: CanonicalPendingEffect,
+  answers: Readonly<Record<PlayerId, string>>,
+  entropy?: number
+) {
   const voters = state.players.map((player) => player.playerId).filter((playerId) => playerId !== effect.actorPlayerId && playerId !== effect.targetPlayerId);
-  const answered = { ...state, pendingEffect: { ...effect, answers } };
+  const answered: CanonicalGameState = {
+    ...state,
+    deadlines: withoutStageDeadlines(state),
+    pendingEffect: { ...effect, answers }
+  };
   if (voters.length === 0) {
     return {
       status: 'accepted' as const,
@@ -479,13 +584,26 @@ function finishDuelAnswers(state: CanonicalGameState, effect: CanonicalPendingEf
           winnerPlayerId: null,
           outcome: state.players.length === 2 ? 'two-player' : 'no-voters'
         }
-      }, effect.actorPlayerId)
+      }, effect.actorPlayerId, { entropy })
     };
   }
-  return { status: 'accepted' as const, state: openEffect(answered, { ...effect, answers, stage: 'vote' }) };
+  return {
+    status: 'accepted' as const,
+    state: openEffect(
+      answered,
+      { ...effect, answers, stage: 'vote', blockedReason: null },
+      {
+        eligibleParticipantIds: voters,
+        pendingParticipantIds: voters,
+        acceptedSubmissions: [],
+        deadlineId: null,
+        completionPolicyRef: 'RULE-DUEL'
+      }
+    )
+  };
 }
 
-export function voteDuel(state: CanonicalGameState, actorPlayerId: PlayerId, candidatePlayerId: PlayerId) {
+export function voteDuel(state: CanonicalGameState, actorPlayerId: PlayerId, candidatePlayerId: PlayerId, entropy?: number) {
   const effect = state.pendingEffect;
   if (!effect || effect.family !== 'duel' || effect.stage !== 'vote') return { status: 'rejected' as const, reason: 'DUEL_VOTE_NOT_OPEN' };
   if (actorPlayerId === effect.actorPlayerId || actorPlayerId === effect.targetPlayerId) return { status: 'rejected' as const, reason: 'DUELIST_CANNOT_VOTE' };
@@ -496,23 +614,90 @@ export function voteDuel(state: CanonicalGameState, actorPlayerId: PlayerId, can
   if (effect.votes[actorPlayerId]) return { status: 'rejected' as const, reason: 'DUPLICATE_VOTE' };
   const votes = { ...effect.votes, [actorPlayerId]: candidatePlayerId };
   const voters = state.players.map((player) => player.playerId).filter((playerId) => playerId !== effect.actorPlayerId && playerId !== effect.targetPlayerId);
-  if (voters.some((playerId) => !votes[playerId])) return { status: 'accepted' as const, state: { ...state, pendingEffect: { ...effect, votes } } };
+  const pending = voters.filter((playerId) => !votes[playerId]);
+  if (pending.length > 0) {
+    return {
+      status: 'accepted' as const,
+      state: openEffect(
+        state,
+        { ...effect, votes },
+        {
+          eligibleParticipantIds: voters,
+          pendingParticipantIds: pending,
+          acceptedSubmissions: voters
+            .filter((playerId) => Boolean(votes[playerId]))
+            .map((playerId) => ({
+              submissionId: `duel-vote:${effect.cardInstanceId}:${playerId}`,
+              participantId: playerId,
+              payload: { candidatePlayerId: votes[playerId] }
+            })),
+          deadlineId: null,
+          completionPolicyRef: 'RULE-DUEL'
+        }
+      )
+    };
+  }
   const tallies = new Map<string, number>();
   for (const candidate of Object.values(votes)) tallies.set(candidate, (tallies.get(candidate) ?? 0) + 1);
   const ranked = [...tallies.entries()].sort((left, right) => right[1] - left[1]);
   const uniqueTop = ranked.length > 0 && (ranked.length === 1 || ranked[0][1] > ranked[1][1]);
+  const duelWinnerId = uniqueTop ? ranked[0][0] : null;
+  const duelRecapWins = duelWinnerId
+    ? { ...(state.duelRecapWins ?? {}), [duelWinnerId]: (state.duelRecapWins?.[duelWinnerId] ?? 0) + 1 }
+    : state.duelRecapWins;
   return {
     status: 'accepted' as const,
     state: finishPendingEffect({
       ...state,
+      deadlines: withoutStageDeadlines(state),
       pendingEffect: { ...effect, votes },
       lastDuelResult: {
         challengerPlayerId: effect.actorPlayerId,
         opponentPlayerId: effect.targetPlayerId,
-        winnerPlayerId: uniqueTop ? ranked[0][0] : null,
+        winnerPlayerId: duelWinnerId,
         outcome: uniqueTop ? 'unique-top' : 'tie'
-      }
-    }, effect.actorPlayerId)
+      },
+      ...(duelRecapWins ? { duelRecapWins } : {})
+    }, effect.actorPlayerId, { entropy })
+  };
+}
+
+export function applyDuelTimeout(
+  state: CanonicalGameState,
+  deadlineId: string,
+  nowEpochMs: number,
+  entropy?: number
+) {
+  const deadline = state.deadlines.find((entry) => entry.deadlineId === deadlineId);
+  if (!deadline) return { status: 'rejected' as const, reason: 'NO_LEGITIMATE_DEADLINE' };
+  const effect = state.pendingEffect;
+  const isDuelAnswerDeadline = Boolean(
+    effect
+    && effect.family === 'duel'
+    && (effect.stage === 'challenger-answer' || effect.stage === 'opponent-answer')
+    && deadline.owner.kind === 'stage'
+    && deadline.owner.refId === state.rootFlow?.stage.stageId
+  );
+  if (!isDuelAnswerDeadline) {
+    return { status: 'rejected' as const, reason: 'FAMILY_TIMEOUT_CONSEQUENCE_UNRESOLVED' };
+  }
+  if (nowEpochMs < deadline.dueAtEpochMs) {
+    return { status: 'rejected' as const, reason: 'DEADLINE_NOT_DUE' };
+  }
+  const timedOut: CanonicalGameState = {
+    ...state,
+    deadlines: state.deadlines.filter((entry) => entry.deadlineId !== deadlineId),
+    lastDuelResult: {
+      challengerPlayerId: effect!.actorPlayerId,
+      opponentPlayerId: effect!.targetPlayerId,
+      winnerPlayerId: null,
+      outcome: 'timeout'
+    },
+    pendingEffect: { ...effect!, blockedReason: null }
+  };
+  return {
+    status: 'accepted' as const,
+    state: finishPendingEffect(timedOut, effect!.actorPlayerId, { entropy })
   };
 }
 

@@ -175,8 +175,9 @@ export interface CanonicalGameState {
     readonly challengerPlayerId: PlayerId;
     readonly opponentPlayerId: PlayerId | null;
     readonly winnerPlayerId: PlayerId | null;
-    readonly outcome: 'unique-top' | 'tie' | 'no-voters' | 'two-player';
+    readonly outcome: 'unique-top' | 'tie' | 'no-voters' | 'two-player' | 'timeout';
   } | null;
+  readonly duelRecapWins?: Readonly<Record<PlayerId, number>>;
 }
 
 export interface CanonicalPendingEffect {

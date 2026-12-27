@@ -55,9 +55,12 @@ export function renderEffectControls(projection: GameViewProjection, surface: 'w
     parts.push(`<button class="${buttonClass}" type="button" data-action="refuse-group-dare">Refuse (Draw 2)</button>`);
   }
   if (actions.canSelectEffectChoice) {
-    parts.push(actions.effectChoices.map((choice) =>
-      `<button class="${buttonClass}" type="button" data-action="select-effect-choice" data-effect-choice="${escapeHtml(choice)}">${escapeHtml(choice)}</button>`
-    ).join(''));
+    parts.push(actions.effectChoices.map((choice) => {
+      const label = projection.effect?.family === 'duel' && projection.effect.stage === 'select-timer'
+        ? `${choice}s`
+        : choice;
+      return `<button class="${buttonClass}" type="button" data-action="select-effect-choice" data-effect-choice="${escapeHtml(choice)}">${escapeHtml(label)}</button>`;
+    }).join(''));
   }
   if (actions.canNameAnswerPlayer) {
     parts.push(actions.eligibleAnswerPlayerIds.map((playerId) =>
@@ -83,7 +86,14 @@ export function renderEffectControls(projection: GameViewProjection, surface: 'w
     parts.push(`<p data-confession-recap>Reverse Confession resolved (authenticity undisclosed)</p>`);
   }
   if (projection.effect?.stage === 'resolved' && projection.effect.family === 'duel') {
-    parts.push(`<p data-duel-recap>${projection.effect.duelWinnerPlayerId ? `Duel recap winner: ${escapeHtml(playerLabel(projection, projection.effect.duelWinnerPlayerId))}` : 'Duel recap: no Duel winner'}</p>`);
+    const recapText = projection.effect.duelWinnerPlayerId
+      ? `Duel recap winner: ${escapeHtml(playerLabel(projection, projection.effect.duelWinnerPlayerId))}`
+      : projection.effect.publicResult === 'timeout'
+        ? 'Duel recap: timed out (no Duel winner)'
+        : projection.effect.publicResult === 'tie'
+          ? 'Duel recap: tie (no Duel winner)'
+          : 'Duel recap: no Duel winner';
+    parts.push(`<p data-duel-recap>${recapText}</p>`);
   }
   return parts.join('');
 }

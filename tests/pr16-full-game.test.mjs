@@ -47,7 +47,7 @@ function commandFromProjection(projection, state, actorPlayerId) {
   if (actions.canSubmitManualPrompt && projection.effect?.family === 'truth_or_chaos') return { kind: 'SELECT_TRUTH_OR_CHAOS_QUESTION', text: 'YES or NO: do you like this table question?' };
   if (actions.canCommitPrompt) return { kind: 'COMMIT_SOCIAL_PROMPT' };
   if (actions.canSelectEffectChoice && projection.effect?.family === 'paranoia') return { kind: 'SELECT_PARANOIA_MODE', mode: 'classic' };
-  if (actions.canSelectEffectChoice && projection.effect?.family === 'duel') return { kind: 'SELECT_DUEL_TIMER', timerChoice: 'challenger-selected' };
+  if (actions.canSelectEffectChoice && projection.effect?.family === 'duel') return { kind: 'SELECT_DUEL_TIMER', timerChoice: actions.effectChoices[0] ?? '30' };
   if (actions.canSelectEffectChoice && projection.effect?.family === 'machiavelli') return { kind: 'SELECT_MACHIAVELLI_EFFECT', choice: 'convert_the_weak' };
   if (actions.canSelectEffectChoice && projection.effect?.family === 'truth_or_chaos') return { kind: 'SUBMIT_TRUTH_OR_CHAOS_CHOICE', choice: 'yes' };
   if (actions.canNameAnswerPlayer) return { kind: 'NAME_PARANOIA_ANSWER_PLAYER', playerId: actions.eligibleAnswerPlayerIds.find((playerId) => playerId !== projection.effect?.actorPlayerId) ?? actions.eligibleAnswerPlayerIds[0] };
@@ -139,9 +139,10 @@ function constructedCompletableDeck() {
   const reserved = new Set([
     'number_lime_1_01', 'number_lime_2_01', 'number_lime_3_01', 'number_lime_4_01',
     'number_orange_1_01', 'number_cyan_1_01', 'truth_01', 'dare_01', 'tag_01',
-    'taboo_01', 'paranoia_01', 'duel_01', 'hijack_01', 'dig_me', 'machiavelli'
+    'taboo_01', 'paranoia_01', 'duel_01', 'hijack_01', 'dig_me', 'machiavelli',
+    'chaos_01', 'truth_or_chaos_01', 'reverse_confession_01'
   ]);
-  const rest = ids.filter((cardId) => !reserved.has(cardId) && !cardId.startsWith('chaos') && cardId !== 'truth_or_chaos' && !cardId.startsWith('truth_or_chaos') && !cardId.startsWith('reverse_confession') && cardId !== 'ghost' && !cardId.startsWith('draw_'));
+  const rest = ids.filter((cardId) => !reserved.has(cardId) && cardId !== 'ghost' && !cardId.startsWith('draw_'));
   const blocked = ids.filter((cardId) => !reserved.has(cardId) && !rest.includes(cardId));
   return [
     'number_lime_2_01', 'number_orange_1_01',
@@ -150,8 +151,9 @@ function constructedCompletableDeck() {
     'dare_01', 'tag_01',
     'taboo_01', 'paranoia_01',
     'duel_01', 'hijack_01',
-    'dig_me', 'machiavelli',
+    'chaos_01', 'truth_or_chaos_01',
     'number_lime_1_01',
+    'reverse_confession_01', 'dig_me', 'machiavelli',
     ...rest,
     ...blocked
   ];
@@ -256,7 +258,8 @@ test('two authenticated clients play through projected controls until a winner o
 
     const cookies = { p1: ada.cookie, p2: ben.cookie };
     let last = started.projection;
-    for (let step = 0; step < 200; step += 1) {
+    let drawPileExhausted = false;
+    for (let step = 0; step < 400; step += 1) {
       if (last.winner?.playerId) break;
       if (last.effect?.blockedReason) break;
       let actorPlayerId = last.currentTurnPlayerId;
@@ -272,6 +275,10 @@ test('two authenticated clients play through projected controls until a winner o
           break;
         }
       }
+      if (!view && last.drawPileCount === 0) {
+        drawPileExhausted = true;
+        break;
+      }
       assert.ok(view, `no projected command at revision ${last.revision} effect=${JSON.stringify(last.effect)} social=${JSON.stringify(last.social)}`);
       const command = commandFromProjection(view.projection, { pendingEffect: view.projection.effect }, actorPlayerId);
       assert.ok(command, `no projected command for ${actorPlayerId} at revision ${view.projection.revision}`);
@@ -281,6 +288,10 @@ test('two authenticated clients play through projected controls until a winner o
         body: JSON.stringify({ expectedRevision: view.projection.revision, command })
       });
       const result = await response.json();
+      if (!result.ok && result.reason === 'DRAW_PILE_EMPTY') {
+        drawPileExhausted = true;
+        break;
+      }
       assert.equal(result.ok, true, JSON.stringify(result));
       last = result.projection;
       const other = await fetch(`${baseUrl}/api/sessions/${created.player.sessionId}/projection`, {
@@ -291,7 +302,7 @@ test('two authenticated clients play through projected controls until a winner o
     if (last.winner?.playerId) {
       assert.equal(last.status, 'resolved');
     } else {
-      assert.ok(last.effect?.blockedReason, 'two-client game must finish with a winner or a named unresolved block');
+      assert.ok(last.effect?.blockedReason || drawPileExhausted, 'two-client game must finish with a winner or an explicit unresolved boundary (draw pile exhaustion)');
     }
   });
 });

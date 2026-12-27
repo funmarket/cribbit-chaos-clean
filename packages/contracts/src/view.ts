@@ -99,4 +99,5 @@ export interface GameViewProjection {
     readonly publicResult: string | null;
   } | null;
   readonly dueAtEpochMs: number | null;
+  readonly duelRecapWins?: Readonly<Record<string, number>>;
 }

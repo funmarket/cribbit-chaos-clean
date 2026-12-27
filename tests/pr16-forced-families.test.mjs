@@ -78,7 +78,7 @@ test('a player with no legal hand play can draw and resolve TAG, Hijack, Taboo, 
   const duel = draw(table('duel_01'));
   const duelSource = apply(duel.state, 'p1', { kind: 'SELECT_DUEL_PROMPT_SOURCE', text: 'Which answer fits this shared Duel question?' });
   const duelTarget = apply(duelSource.state, 'p1', { kind: 'SELECT_EFFECT_TARGET', targetPlayerId: 'p2' });
-  const duelTimer = apply(duelTarget.state, 'p1', { kind: 'SELECT_DUEL_TIMER', timerChoice: 'challenger-selected' });
+  const duelTimer = apply(duelTarget.state, 'p1', { kind: 'SELECT_DUEL_TIMER', timerChoice: '30' });
   const duelA = apply(duelTimer.state, 'p1', { kind: 'MARK_DUEL_ANSWERED_LIVE' });
   const duelB = apply(duelA.state, 'p2', { kind: 'MARK_DUEL_ANSWERED_LIVE' });
   const badVote = apply(duelB.state, 'p3', { kind: 'DUEL_VOTE', candidatePlayerId: 'p3' });
@@ -152,4 +152,51 @@ test('Web and Telegram projections keep Pass available when the penalty draw sta
     zones: { ...committed.state.zones, drawPile: ['paranoia_01', 'number_cyan_5_01'] }
   }, 'p2');
   assert.equal(view.availableActions.canPass, true);
+});
+
+test('Hijack takeover clears pendingEffect and moves hijack to discardPile on both play and draw', () => {
+  const afterPlay = (() => {
+    const drawn = draw(table('hijack_01'));
+    const targeted = apply(drawn.state, 'p1', { kind: 'SELECT_EFFECT_TARGET', targetPlayerId: 'p2' });
+    assert.equal(targeted.status, 'accepted');
+    assert.equal(targeted.state.pendingEffect?.family, 'hijack');
+    assert.equal(targeted.state.pendingEffect?.stage, 'takeover');
+    assert.equal(targeted.state.turn?.currentPlayerId, 'p2');
+    const played = apply(targeted.state, 'p2', { kind: 'PLAY_CARD', cardInstanceId: 'number_lime_2_01' });
+    assert.equal(played.status, 'accepted');
+    return played.state;
+  })();
+  assert.equal(afterPlay.pendingEffect, null);
+  assert.deepEqual(afterPlay.zones.pendingForced, []);
+  assert.equal(afterPlay.zones.discardPile.includes('hijack_01'), true);
+  assert.equal(afterPlay.zones.discardPile.at(-1), 'number_lime_2_01');
+  assert.equal(afterPlay.turn?.currentPlayerId, 'p1');
+  const allAfterPlay = [
+    ...afterPlay.zones.drawPile,
+    ...afterPlay.zones.discardPile,
+    ...afterPlay.zones.pendingForced,
+    ...Object.values(afterPlay.zones.hands).flat()
+  ];
+  assert.equal(allAfterPlay.length, 7);
+  assert.equal(new Set(allAfterPlay).size, 7);
+
+  const afterDraw = (() => {
+    const drawn = draw(table('hijack_01'));
+    const targeted = apply(drawn.state, 'p1', { kind: 'SELECT_EFFECT_TARGET', targetPlayerId: 'p2' });
+    const drew = apply(targeted.state, 'p2', { kind: 'DRAW_CARD' });
+    assert.equal(drew.status, 'accepted');
+    return drew.state;
+  })();
+  assert.equal(afterDraw.pendingEffect, null);
+  assert.deepEqual(afterDraw.zones.pendingForced, []);
+  assert.equal(afterDraw.zones.discardPile.includes('hijack_01'), true);
+  assert.equal(afterDraw.turn?.currentPlayerId, 'p1');
+  const allAfterDraw = [
+    ...afterDraw.zones.drawPile,
+    ...afterDraw.zones.discardPile,
+    ...afterDraw.zones.pendingForced,
+    ...Object.values(afterDraw.zones.hands).flat()
+  ];
+  assert.equal(allAfterDraw.length, 7);
+  assert.equal(new Set(allAfterDraw).size, 7);
 });
