@@ -29,6 +29,7 @@ export function settleContinuation(input: {
   readonly actorPlayerId: PlayerId;
   readonly advanceTurn: boolean;
   readonly nextTurnPlayerId?: PlayerId;
+  readonly checkAllPlayers?: boolean;
 }): CanonicalGameState {
   const { state, actorPlayerId } = input;
   if (state.winnerBoundary.status === 'declared') return state;
@@ -47,15 +48,17 @@ export function settleContinuation(input: {
       lifecycle: { phase: 'resolved', hostPlayerId: state.lifecycle?.hostPlayerId ?? null }
     };
   }
-  const otherWinner = [...state.players]
-    .sort((a, b) => a.seat - b.seat)
-    .find((player) => (state.zones.hands[player.playerId] ?? []).length === 0);
-  if (otherWinner) {
-    return {
-      ...state,
-      winnerBoundary: { status: 'declared', winnerPlayerId: otherWinner.playerId },
-      lifecycle: { phase: 'resolved', hostPlayerId: state.lifecycle?.hostPlayerId ?? null }
-    };
+  if (input.checkAllPlayers) {
+    const otherWinner = [...state.players]
+      .sort((a, b) => a.seat - b.seat)
+      .find((player) => (state.zones.hands[player.playerId] ?? []).length === 0);
+    if (otherWinner) {
+      return {
+        ...state,
+        winnerBoundary: { status: 'declared', winnerPlayerId: otherWinner.playerId },
+        lifecycle: { phase: 'resolved', hostPlayerId: state.lifecycle?.hostPlayerId ?? null }
+      };
+    }
   }
 
   const ready: CanonicalGameState = {

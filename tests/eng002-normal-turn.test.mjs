@@ -71,17 +71,62 @@ test('ENG-002 blocks direct Special stacking after a preceding Special', () => {
   assert.equal(isCanonicalHandPlayEligible(state, 'p1', 'reverse_01'), false);
 });
 
-test('ENG-002 rejects an unimplemented Special family without mutating discard, flow, or turn state', () => {
-  const state = activeState({ zones: { drawPile: ['number_cyan_5_01'], discardPile: ['number_lime_1_01'], hands: { p1: ['ghost'], p2: [] } } });
-  const command = { kind: 'PLAY_CARD', cardInstanceId: 'ghost' };
+test('ENG-002 activates Ghost for 2 personal turns with no normal draw and rejects unknown card IDs without mutating state', () => {
+  const ghostState = activeState({
+    zones: {
+      drawPile: ['number_cyan_5_01', 'number_orange_9_01'],
+      discardPile: ['number_lime_1_01'],
+      hands: { p1: ['ghost', 'number_orange_3_01'], p2: ['number_lime_2_01', 'number_purple_4_01'] }
+    }
+  });
+  const playGhost = { kind: 'PLAY_CARD', cardInstanceId: 'ghost' };
+  const ghosted = runEngineTransition({
+    state: ghostState,
+    command: playGhost,
+    ...resolvePlayableEngineCommand({ actorPlayerId: 'p1', command: playGhost })
+  });
+  assert.equal(ghosted.status, 'accepted');
+  assert.equal(ghosted.state.ghostTurnsRemaining?.p1, 2);
+  assert.equal(ghosted.state.turn?.currentPlayerId, 'p2');
+
+  const p2Play = { kind: 'PLAY_CARD', cardInstanceId: 'number_lime_2_01' };
+  const backToP1 = runEngineTransition({
+    state: ghosted.state,
+    command: p2Play,
+    ...resolvePlayableEngineCommand({ actorPlayerId: 'p2', command: p2Play })
+  });
+  assert.equal(backToP1.status, 'accepted');
+  assert.equal(backToP1.state.turn?.currentPlayerId, 'p1');
+  const p1View = projectGameView(backToP1.state, 'p1');
+  assert.equal(p1View.availableActions.canDraw, false);
+  assert.equal(p1View.availableActions.canEndGhostTurn, true);
+
+  const illegalDraw = runEngineTransition({
+    state: backToP1.state,
+    command: { kind: 'DRAW_CARD' },
+    ...resolvePlayableEngineCommand({ actorPlayerId: 'p1', command: { kind: 'DRAW_CARD' } })
+  });
+  assert.equal(illegalDraw.status, 'rejected');
+  assert.equal(illegalDraw.reason, 'GHOST_NO_NORMAL_DRAW');
+
+  const ghostPass = runEngineTransition({
+    state: backToP1.state,
+    command: { kind: 'PASS_GHOST_TURN' },
+    ...resolvePlayableEngineCommand({ actorPlayerId: 'p1', command: { kind: 'PASS_GHOST_TURN' } })
+  });
+  assert.equal(ghostPass.status, 'accepted');
+  assert.equal(ghostPass.state.ghostTurnsRemaining?.p1, 1);
+  assert.equal(ghostPass.state.turn?.currentPlayerId, 'p2');
+
+  const unknownState = activeState({ zones: { drawPile: ['number_cyan_5_01'], discardPile: ['number_lime_1_01'], hands: { p1: ['nope_01'], p2: [] } } });
+  const command = { kind: 'PLAY_CARD', cardInstanceId: 'nope_01' };
   const transition = runEngineTransition({
-    state,
+    state: unknownState,
     command,
     ...resolvePlayableEngineCommand({ actorPlayerId: 'p1', command })
   });
   assert.equal(transition.status, 'rejected');
-  assert.equal(transition.reason, 'SPECIAL_FAMILY_NOT_IMPLEMENTED');
-  assert.deepEqual(transition.state.zones.hands.p1, ['ghost']);
+  assert.deepEqual(transition.state.zones.hands.p1, ['nope_01']);
   assert.deepEqual(transition.state.zones.discardPile, ['number_lime_1_01']);
   assert.equal(transition.state.rootFlow, null);
   assert.equal(transition.state.turn?.currentPlayerId, 'p1');

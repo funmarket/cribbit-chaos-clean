@@ -81,6 +81,8 @@ function botCommand(state: CanonicalGameState, actorPlayerId: string): GameComma
       return { kind: 'COMMIT_SOCIAL_PROMPT' };
     }
     if (social.stage === 'respond' && social.targetPlayerId === actorPlayerId) {
+      const nopeCardId = (state.zones.hands[actorPlayerId] ?? []).find((cardId) => cardId.startsWith('nope_'));
+      if (nopeCardId) return { kind: 'PLAY_NOPE', cardInstanceId: nopeCardId };
       return social.family === 'truth' ? { kind: 'MARK_TRUTH_ANSWERED_LIVE' } : { kind: 'MARK_DARE_COMPLETED_LIVE' };
     }
   }
@@ -88,9 +90,9 @@ function botCommand(state: CanonicalGameState, actorPlayerId: string): GameComma
   const playable = hand.find((cardInstanceId) =>
     isExecutableCardPlay(state, actorPlayerId, cardInstanceId)
   );
-  return playable
-    ? { kind: 'PLAY_CARD', cardInstanceId: playable }
-    : { kind: 'DRAW_CARD' };
+  if (playable) return { kind: 'PLAY_CARD', cardInstanceId: playable };
+  if ((state.ghostTurnsRemaining?.[actorPlayerId] ?? 0) > 0) return { kind: 'PASS_GHOST_TURN' };
+  return { kind: 'DRAW_CARD' };
 }
 
 export async function advanceSimulationBots(input: {

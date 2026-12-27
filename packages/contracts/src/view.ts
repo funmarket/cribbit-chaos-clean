@@ -76,6 +76,7 @@ export interface GameViewProjection {
     readonly canNameAnswerPlayer: boolean;
     readonly eligibleAnswerPlayerIds: readonly string[];
     readonly canDecideReveal: boolean;
+    readonly canEndGhostTurn?: boolean;
   };
   readonly effect: {
     readonly family: string;

@@ -393,6 +393,10 @@ export function bootstrap(root: HTMLElement, platform: PlatformAdapter, options:
         event.preventDefault();
         executeProjectedCommand({ kind: 'REFUSE_TRUTH_OR_CHAOS_GROUP_DARE' });
       }
+      if (action === 'pass-ghost-turn') {
+        event.preventDefault();
+        executeProjectedCommand({ kind: 'PASS_GHOST_TURN' });
+      }
       if (action === 'cast-vote') {
         const candidate = target.closest<HTMLElement>('[data-vote-candidate]')?.dataset.voteCandidate;
         if (candidate && state.projection?.effect?.family === 'duel') {
@@ -582,6 +586,7 @@ export function bootstrap(root: HTMLElement, platform: PlatformAdapter, options:
         if (action === 'answer-taboo-yes') executeProjectedCommand({ kind: 'ANSWER_TABOO_YES' });
         if (action === 'refuse-taboo') executeProjectedCommand({ kind: 'REFUSE_TABOO' });
         if (action === 'refuse-group-dare') executeProjectedCommand({ kind: 'REFUSE_TRUTH_OR_CHAOS_GROUP_DARE' });
+        if (action === 'pass-ghost-turn') executeProjectedCommand({ kind: 'PASS_GHOST_TURN' });
         if (action === 'cast-vote' && dataset.voteCandidate && state.projection?.effect?.family === 'duel') {
           executeProjectedCommand({ kind: 'DUEL_VOTE', candidatePlayerId: dataset.voteCandidate });
         }

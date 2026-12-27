@@ -60,10 +60,12 @@ function commandFromProjection(projection, state, actorPlayerId) {
   if (actions.canAnswer && projection.effect?.family === 'taboo') return { kind: 'ANSWER_TABOO_YES' };
   if (actions.canAnswer && projection.effect?.family === 'dig_me') return { kind: 'SUBMIT_DIG_ME_ANSWER', text: 'A written table answer.' };
   if (actions.canAnswer && projection.effect?.family === 'reverse_confession') return { kind: 'SUBMIT_REVERSE_CONFESSION', text: 'A confession about the chosen target.' };
+  if (actions.canNope && actions.nopeCardIds[0]) return { kind: 'PLAY_NOPE', cardInstanceId: actions.nopeCardIds[0] };
   if (actions.canAnswer && activeSocial) return activeSocial.family === 'dare' ? { kind: 'MARK_DARE_COMPLETED_LIVE' } : { kind: 'MARK_TRUTH_ANSWERED_LIVE' };
   if (actions.canVote && projection.effect?.family === 'duel') return { kind: 'DUEL_VOTE', candidatePlayerId: actions.voteCandidates[0] };
   if (actions.canVote && projection.effect?.family === 'paranoia') return { kind: 'PARANOIA_VOTE', vote: 'believe' };
   if (actions.playableCardIds[0] && projection.currentPlayer.playerId === actorPlayerId) return { kind: 'PLAY_CARD', cardInstanceId: actions.playableCardIds[0] };
+  if (actions.canEndGhostTurn) return { kind: 'PASS_GHOST_TURN' };
   if (actions.canDraw) return { kind: 'DRAW_CARD' };
   return null;
 }
@@ -95,7 +97,7 @@ function playUntilTerminal(deck) {
   assert.equal(started.status, 'accepted');
   let state = started.state;
   const seenFamilies = new Set();
-  for (let step = 0; step < 500; step += 1) {
+  for (let step = 0; step < 1500; step += 1) {
     conserve(state);
     if (state.winnerBoundary.status === 'declared') {
       return { status: 'winner', state, seenFamilies, steps: step };
@@ -259,7 +261,7 @@ test('two authenticated clients play through projected controls until a winner o
     const cookies = { p1: ada.cookie, p2: ben.cookie };
     let last = started.projection;
     let drawPileExhausted = false;
-    for (let step = 0; step < 400; step += 1) {
+    for (let step = 0; step < 1500; step += 1) {
       if (last.winner?.playerId) break;
       if (last.effect?.blockedReason) break;
       let actorPlayerId = last.currentTurnPlayerId;

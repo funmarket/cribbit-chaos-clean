@@ -178,6 +178,7 @@ export interface CanonicalGameState {
     readonly outcome: 'unique-top' | 'tie' | 'no-voters' | 'two-player' | 'timeout';
   } | null;
   readonly duelRecapWins?: Readonly<Record<PlayerId, number>>;
+  readonly ghostTurnsRemaining?: Readonly<Record<PlayerId, number>>;
 }
 
 export interface CanonicalPendingEffect {

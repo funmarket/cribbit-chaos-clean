@@ -190,6 +190,10 @@ export interface RefuseTruthOrChaosGroupDareCommandPayload {
   readonly kind: 'REFUSE_TRUTH_OR_CHAOS_GROUP_DARE';
 }
 
+export interface PassGhostTurnCommandPayload {
+  readonly kind: 'PASS_GHOST_TURN';
+}
+
 export type KnownGameCommandPayload =
   | DrawCardCommandPayload
   | PlayCardCommandPayload
@@ -230,7 +234,8 @@ export type KnownGameCommandPayload =
   | SubmitTruthOrChaosGroupDareCommandPayload
   | SubmitTruthOrChaosGroupDareResponseCommandPayload
   | MarkTruthOrChaosGroupDareLiveCommandPayload
-  | RefuseTruthOrChaosGroupDareCommandPayload;
+  | RefuseTruthOrChaosGroupDareCommandPayload
+  | PassGhostTurnCommandPayload;
 
 export interface UnknownGameCommandPayload {
   readonly kind: string;

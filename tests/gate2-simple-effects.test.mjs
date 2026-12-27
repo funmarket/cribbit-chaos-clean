@@ -136,10 +136,20 @@ test('illegal Skip stacking and Draw-family play stay fail-closed', () => {
   });
   const skip = apply(stacked, 'p1', { kind: 'PLAY_CARD', cardInstanceId: 'skip_01' });
   assert.equal(skip.status, 'rejected');
-  const draw = apply(table(), 'p1', { kind: 'PLAY_CARD', cardInstanceId: 'draw_01' });
-  assert.equal(draw.status, 'rejected');
-  assert.equal(draw.reason, 'DRAW_FAMILY_TURN_LOSS_UNRESOLVED');
-  assert.equal(projectGameView(table(), 'p1').availableActions.playableCardIds.includes('draw_01'), false);
+  const drawTable = {
+    ...table(),
+    zones: {
+      drawPile: ['number_cyan_5_01', 'number_orange_9_01'],
+      discardPile: ['number_lime_1_01'],
+      hands: { p1: ['draw_01', 'number_lime_2_01'], p2: ['number_purple_3_01'], p3: ['number_orange_4_01'] },
+      pendingForced: []
+    }
+  };
+  assert.equal(projectGameView(drawTable, 'p1').availableActions.playableCardIds.includes('draw_01'), true);
+  const draw = apply(drawTable, 'p1', { kind: 'PLAY_CARD', cardInstanceId: 'draw_01' });
+  assert.equal(draw.status, 'accepted');
+  assert.equal(draw.state.zones.hands.p2.length, 3);
+  assert.equal(draw.state.turn?.currentPlayerId, 'p2');
 });
 
 test('SELECT_WILD_COLOR is rejected for a non-actor and for an illegal color', () => {

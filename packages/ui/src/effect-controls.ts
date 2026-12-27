@@ -76,6 +76,9 @@ export function renderEffectControls(projection: GameViewProjection, surface: 'w
       `<button class="${buttonClass}" type="button" data-action="cast-vote" data-vote-candidate="${escapeHtml(candidate)}">${escapeHtml(playerLabel(projection, candidate) === candidate && (candidate === 'believe' || candidate === 'lying') ? candidate : playerLabel(projection, candidate))}</button>`
     ).join(''));
   }
+  if (actions.canEndGhostTurn) {
+    parts.push(`<button class="${buttonClass}" type="button" data-action="pass-ghost-turn">End Ghost turn</button>`);
+  }
   if (projection.effect?.stage === 'resolved' && projection.effect.family === 'chaos' && projection.effect.publicResult) {
     parts.push(`<p data-chaos-recap>Chaos resolved: ${projection.effect.publicResult === 'blind_swap' ? 'Blind Swap (3 cards passed left)' : 'Reverse Order'}</p>`);
   }

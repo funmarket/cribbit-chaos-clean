@@ -230,7 +230,8 @@ export function finishPendingEffect(
     state: next,
     actorPlayerId,
     advanceTurn: options.advanceTurn ?? !handEmpty,
-    nextTurnPlayerId: options.nextTurnPlayerId
+    nextTurnPlayerId: options.nextTurnPlayerId,
+    checkAllPlayers: true
   });
 }
 

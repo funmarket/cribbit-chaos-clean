@@ -182,18 +182,34 @@ test('RULE-DECK exhausted draw pile stays fail-closed, preserves top discard and
     forcedQueue: []
   };
   const command = { kind: 'DRAW_CARD' };
-  const transition = runEngineTransition({
+  const emptyState = {
+    ...state,
+    zones: {
+      ...state.zones,
+      drawPile: [],
+      discardPile: ['number_cyan_5_01']
+    }
+  };
+  const recycled = runEngineTransition({
     state,
+    command,
+    ...resolvePlayableEngineCommand({ actorPlayerId: 'p1', command })
+  });
+  assert.equal(recycled.status, 'accepted');
+  assert.deepEqual(recycled.state.zones.discardPile, ['number_cyan_5_01']);
+  assert.deepEqual(recycled.state.zones.hands.p1, ['number_orange_9_01', 'number_lime_1_01']);
+  assert.equal(projectGameView(state, 'p1').availableActions.canDraw, true);
+
+  const transition = runEngineTransition({
+    state: emptyState,
     command,
     ...resolvePlayableEngineCommand({ actorPlayerId: 'p1', command })
   });
   assert.equal(transition.status, 'rejected');
   assert.equal(transition.reason, 'DRAW_PILE_EMPTY');
-  assert.deepEqual(transition.state.zones.discardPile, ['number_lime_1_01', 'number_cyan_5_01']);
-  assert.equal(transition.state.zones.discardPile.at(-1), 'number_cyan_5_01');
+  assert.deepEqual(transition.state.zones.discardPile, ['number_cyan_5_01']);
   assert.deepEqual(transition.state.zones.hands.p1, ['number_orange_9_01']);
-  assert.equal(projectGameView(state, 'p1').availableActions.canDraw, false);
-  // Open question for Bashir: when the draw pile is empty, is discard recycle required, and with what algorithm and terminal policy?
+  assert.equal(projectGameView(emptyState, 'p1').availableActions.canDraw, false);
 });
 
 test('RULE-CONTINUATION-002 / RULE-CONTINUATION-003 settleContinuation advances exactly once when no winner exists', () => {

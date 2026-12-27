@@ -268,7 +268,8 @@ function finishSocial(state: CanonicalGameState, flow: CanonicalSocialFlow, publ
   return settleContinuation({
     state: next,
     actorPlayerId: flow.actorPlayerId,
-    advanceTurn: !actorHandEmpty
+    advanceTurn: !actorHandEmpty,
+    checkAllPlayers: true
   });
 }
 
