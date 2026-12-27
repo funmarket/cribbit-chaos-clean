@@ -250,6 +250,15 @@ test('P4 canonical invariant validation rejects dangling or mismatched deadline 
   );
 });
 
+test('P4 winner ordering rejects declaration while forced-on-draw obligations remain', () => {
+  const state = canonicalState();
+  state.zones.hands.p1 = [];
+  state.zones.pendingForced = ['card-d'];
+  state.forcedQueue = [{ cardInstanceId: 'card-d', playerId: 'p1', acquisition: 'voluntary-draw' }];
+  state.winnerBoundary = { status: 'declared', winnerPlayerId: 'p1' };
+  assert.throws(() => validateCanonicalState(state), /forced-on-draw obligations remain/);
+});
+
 test('P4 winner ordering rejects declaration while required root-flow resolution remains active', () => {
   const state = canonicalState();
   state.rootFlow = {

@@ -122,6 +122,15 @@ Web/Telegram/Admin staging target one staging API/database authority. Production
 
 Hosted acceptance proves frontend/API version identity and database/environment binding before behavior is accepted.
 
+## Owner gameplay decisions — 2026-12-27
+
+Bashir approved four gameplay decisions on December 27, 2026, recorded with their original permanent rule IDs in `gamerules.md`:
+
+- `RULE-CHAOS-005` / `RULE-BLIND-SWAP-006–007`: 50/50 server selection between Blind Swap and Reverse Order; Blind Swap routes to physical seat-left independent of turn direction, transfers 3 random cards or all cards if `< 3`, commits simultaneously with no auto-trigger and no mid-transfer winner.
+- `RULE-TRUTH-OR-CHAOS-015–016`: instigator asks; all other eligible players answer privately and independently; unanimous comparable answers succeed with no punishment; disagreement triggers one collective group Dare with individual Draw 2 refusal and full resolution of resulting forced draws before continuation.
+- `RULE-REVERSE-CONFESSION-004`: target confesses about themselves (real or invented) without revealing which; submission completes through canonical continuation with no truth/lie vote, invented penalty, or extra group phase.
+- `RULE-DUEL-003` / `RULE-TIMEOUT`: challenger chooses 15, 30, or 60 seconds per answer; server owns per-duelist deadlines; timeout resolves without a Duel winner, fabricated answer, or additional penalty; group-vote rules and separate recap scoring remain locked.
+
 ## Current unresolved gameplay rules
 
-All unresolved clauses recorded in `gamerules.md` remain unresolved. Documentation/product rebaselining chooses no new defaults.
+All remaining unresolved clauses recorded in `gamerules.md` remain unresolved. Documentation/product rebaselining chooses no new defaults.

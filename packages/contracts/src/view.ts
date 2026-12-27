@@ -40,6 +40,8 @@ export interface GameViewProjection {
   };
   readonly drawPileCount: number;
   readonly discardCard: GameViewCard | null;
+  readonly discardPileCount: number;
+  readonly resolvedDiscard: readonly GameViewCard[];
   readonly activeColor: ProjectionCardColor;
   readonly direction: ProjectionDirection;
   readonly currentTurnPlayerId: string | null;
@@ -50,5 +52,54 @@ export interface GameViewProjection {
   readonly availableActions: {
     readonly canDraw: boolean;
     readonly playableCardIds: readonly string[];
+    readonly canSelectWildColor: boolean;
+    readonly wildColors: readonly Exclude<ProjectionCardColor, null>[];
+    readonly canSelectTarget: boolean;
+    readonly eligibleTargetIds: readonly string[];
+    readonly canSelectPromptSource: boolean;
+    readonly canSubmitManualPrompt: boolean;
+    readonly canCommitPrompt: boolean;
+    readonly canAnswer: boolean;
+    readonly canPass: boolean;
+    readonly canNope: boolean;
+    readonly nopeCardIds: readonly string[];
+    readonly canRewind: boolean;
+    readonly canFlag: boolean;
+    readonly canSelectEffectTarget: boolean;
+    readonly canSubmitEffectPrompt: boolean;
+    readonly canSelectEffectChoice: boolean;
+    readonly effectChoices: readonly string[];
+    readonly canAnswerEffect: boolean;
+    readonly canRefuseEffect: boolean;
+    readonly canVote: boolean;
+    readonly voteCandidates: readonly string[];
+    readonly canNameAnswerPlayer: boolean;
+    readonly eligibleAnswerPlayerIds: readonly string[];
+    readonly canDecideReveal: boolean;
+    readonly canActivateGhost?: boolean;
+    readonly canEndGhostTurn?: boolean;
   };
+  readonly effect: {
+    readonly family: string;
+    readonly stage: string;
+    readonly actorPlayerId: string;
+    readonly targetPlayerId: string | null;
+    readonly secondaryPlayerId: string | null;
+    readonly publicPrompt: string | null;
+    readonly privatePrompt: string | null;
+    readonly publicResult: string | null;
+    readonly blockedReason: string | null;
+    readonly duelWinnerPlayerId: string | null;
+  } | null;
+  readonly social: {
+    readonly family: 'truth' | 'dare';
+    readonly actorPlayerId: string;
+    readonly targetPlayerId: string | null;
+    readonly stage: string;
+    readonly publicPrompt: string | null;
+    readonly privatePrompt: string | null;
+    readonly publicResult: string | null;
+  } | null;
+  readonly dueAtEpochMs: number | null;
+  readonly duelRecapWins?: Readonly<Record<string, number>>;
 }

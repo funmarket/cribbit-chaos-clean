@@ -1,5 +1,6 @@
 import {
   addWaitingPlayer,
+  admitWaitingPlayer,
   createWaitingGameState,
   projectGameView,
   startPlayableGame,
@@ -83,15 +84,18 @@ export function createMemorySessionStore() {
       };
     },
 
-    async joinSession(input: { readonly sessionId: string; readonly principalId: string; readonly playerId: string; readonly displayName: string }): Promise<SessionStoreResult<CreatedSessionRecord>> {
+    async joinSession(input: { readonly sessionId: string; readonly principalId: string; readonly displayName: string }): Promise<SessionStoreResult<CreatedSessionRecord>> {
       const session = sessions.get(input.sessionId);
       if (!session) return { status: 'rejected', reason: 'SESSION_NOT_FOUND' };
-      if (session.members.some((entry) => entry.principalId === input.principalId)) return { status: 'rejected', reason: 'PLAYER_ALREADY_JOINED' };
-      const added = addWaitingPlayer({ state: session.state, playerId: input.playerId, displayName: input.displayName });
+      const existing = session.members.find((entry) => entry.principalId === input.principalId);
+      if (existing) {
+        return { status: 'accepted', value: { sessionId: input.sessionId, playerId: existing.playerId, projection: projectGameView(session.state, existing.playerId) } };
+      }
+      const added = admitWaitingPlayer({ state: session.state, displayName: input.displayName });
       if (added.status === 'rejected') return { status: 'rejected', reason: added.reason };
       session.state = added.state;
-      session.members.push({ principalId: input.principalId, playerId: input.playerId, displayName: input.displayName });
-      return { status: 'accepted', value: { sessionId: input.sessionId, playerId: input.playerId, projection: projectGameView(session.state, input.playerId) } };
+      session.members.push({ principalId: input.principalId, playerId: added.playerId, displayName: input.displayName });
+      return { status: 'accepted', value: { sessionId: input.sessionId, playerId: added.playerId, projection: projectGameView(session.state, added.playerId) } };
     },
 
     async loadForPrincipal(sessionId: string, principalId: string): Promise<LoadedPlayerSession | null> {

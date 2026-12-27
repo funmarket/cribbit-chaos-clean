@@ -34,15 +34,18 @@ test('P7A ports are interfaces only and do not provide an in-memory production f
   assert.equal(/class\s+InMemory/i.test(source), false);
 });
 
-test('P7A command contracts expose only the ordinary playable-loop commands and never trust payload actor identity', async () => {
+test('command contracts never trust payload actor identity and keep family commands typed', async () => {
   const source = await readFile(contractsPath, 'utf8');
   assert.match(source, /readonly commandId: string/);
   assert.match(source, /readonly commandFingerprint: string/);
   assert.match(source, /readonly expectedRevision: number/);
   assert.match(source, /'DRAW_CARD'/);
   assert.match(source, /'PLAY_CARD'/);
+  assert.match(source, /'SELECT_WILD_COLOR'/);
+  assert.match(source, /'SELECT_TRUTH_TARGET'/);
+  assert.match(source, /'PASS_TRUTH'/);
+  assert.match(source, /'PLAY_NOPE'/);
   assert.equal(/readonly actorPlayerId: string;[\s\S]*interface GameCommandEnvelope/.test(source), false);
-  for (const term of ['DUEL', 'TRUTH', 'DARE', 'PARANOIA', 'ROULETTE', 'NOPE', 'REWIND_PROMPT']) {
-    assert.equal(source.includes(term), false, `${contractsPath} must not freeze ${term} in P7A ordinary slice`);
-  }
+  assert.match(source, /'DUEL_VOTE'/);
+  assert.match(source, /'PARANOIA_VOTE'/);
 });

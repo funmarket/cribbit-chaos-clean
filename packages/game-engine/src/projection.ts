@@ -11,6 +11,8 @@ import type {
   WinnerBoundaryState
 } from './state.ts';
 
+import { isArmedGhostCard } from './families/ghost.ts';
+
 export type ProjectionRecipient =
   | { readonly kind: 'public' }
   | { readonly kind: 'player'; readonly playerId: PlayerId };
@@ -150,7 +152,7 @@ function sharedProjection(
     zones: {
       drawPileCount: state.zones.drawPile.length,
       discardPileCount: state.zones.discardPile.length,
-      topDiscardCardId: state.zones.discardPile.at(-1) ?? null
+      topDiscardCardId: state.zones.discardPile.at(-1) && !isArmedGhostCard(state, state.zones.discardPile.at(-1)!) ? state.zones.discardPile.at(-1)! : null
     },
     rootFlow,
     persistentEffects: state.persistentEffects

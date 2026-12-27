@@ -99,11 +99,13 @@ dbTest('P7A real API creates, joins, starts, draws, persists and syncs canonical
       const bPrivateIds = bStarted.projection.currentPlayer.hand.map((card) => card.instanceId);
       assert.equal(bPrivateIds.some((id) => JSON.stringify(started.projection).includes(id)), false);
 
-      const draw = await json(await fetch(`${baseUrl}/api/sessions/${created.player.sessionId}/commands`, {
+      const drawResponse = await fetch(`${baseUrl}/api/sessions/${created.player.sessionId}/commands`, {
         method: 'POST',
         headers: { 'content-type': 'application/json', cookie: ada.cookie },
         body: JSON.stringify({ commandId: 'draw-once', expectedRevision: started.projection.revision, command: { kind: 'DRAW_CARD' } })
-      }));
+      });
+      const draw = await drawResponse.json();
+      assert.equal(draw.ok, true);
       assert.equal(draw.projection.revision, started.projection.revision + 1);
 
       const bAfter = await json(await fetch(`${baseUrl}/api/sessions/${created.player.sessionId}/projection`, {

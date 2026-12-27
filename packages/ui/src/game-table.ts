@@ -2,6 +2,7 @@
 // Key invariant: old UI structure stays template-owned; gameplay authority stays in clean server projections/handlers.
 // Explicitly out of scope: old runtime imports, client legality rules, old simulation engine, timers, or winner authority.
 import type { GameViewCard, GameViewProjection } from '../../contracts/src/view.ts';
+import { renderEffectControls } from './effect-controls.ts';
 import { CARD_BACK_ASSET, resolveCardFaceAsset } from '../../cards/src/presentation.ts';
 import type { CardPresentationIdentity } from '../../cards/src/types.ts';
 import { OLD_PACKAGES_UI_SRC_TEMPLATE_HTML } from './old-ui-source/source-text.ts';
@@ -25,6 +26,11 @@ const specialFamilies = new Set([
   'hijack', 'taboo', 'machiavelli', 'ghost', 'reverse_confession', 'dig_me',
   'wild', 'reverse', 'skip', 'draw',
 ]);
+
+function honestTimerLabel(projection: GameViewProjection): string {
+  if (projection.dueAtEpochMs == null) return '—';
+  return String(Math.max(0, Math.ceil((projection.dueAtEpochMs - Date.now()) / 1000)));
+}
 
 const esc = (value: unknown): string =>
   String(value ?? '').replace(/[&<>\"']/g, char => ({
@@ -176,7 +182,7 @@ function webCardMarkup(
   selected = false,
 ): string {
   const identity = cardIdentity(card);
-  const asset = identity ? resolveCardFaceAsset(identity) : null;
+  const asset = card.family === 'face-down' ? CARD_BACK_ASSET : identity ? resolveCardFaceAsset(identity) : null;
   const assetSrc = asset ? `/${asset}` : '';
   const kind = esc(card.family);
   const color = card.color ? ` data-color="${esc(card.color)}"` : '';
@@ -249,7 +255,7 @@ function telegramCardMarkup(
   interactive = true,
 ): string {
   const identity = cardIdentity(card);
-  const asset = identity ? resolveCardFaceAsset(identity) : null;
+  const asset = card.family === 'face-down' ? CARD_BACK_ASSET : identity ? resolveCardFaceAsset(identity) : null;
   if (!asset) throw new Error(`Missing canonical CHAOS-133-V1 artwork for ${card.label}.`);
 
   const modifier = size === 'board' ? 'game-card--tg-board' : 'game-card--tg-hand';
@@ -332,11 +338,11 @@ function hydrateWebTemplate(projection: GameViewProjection, state: PresentationS
   html = setInner(html, 'gameRoomName', esc(projection.roomName));
   html = setInner(html, 'gameRoomMeta', `${projection.players.length} players • ${esc(projection.modeLabel)} • ${esc(projection.sessionId)}`);
   html = setInner(html, 'currentTurnName', esc(projection.players.find(player => player.isCurrentTurn)?.displayName ?? projection.turnLabel));
-  html = setInner(html, 'timerValue', '35');
+  html = setInner(html, 'timerValue', honestTimerLabel(projection));
   html = setInner(html, 'stageChip', esc(projection.status));
   html = setInner(html, 'boardPhaseLabel', esc(projection.activeEffect ?? 'Play / Draw'));
   html = setInner(html, 'activeChallengeTitle', esc(projection.activeEffect ?? 'Play or draw'));
-  html = setInner(html, 'activeChallengeCopy', projection.activeEffect ? esc(projection.activeEffect) : 'Match the active color or symbol, use an eligible special, or draw under the current rules.');
+  html = setInner(html, 'activeChallengeCopy', projection.availableActions.canActivateGhost || projection.availableActions.canEndGhostTurn ? renderEffectControls(projection, 'web') : projection.activeEffect ? esc(projection.activeEffect) : 'Match the active color or symbol, use an eligible special, or draw under the current rules.');
   html = setInner(html, 'playerList', webPlayerList(projection));
   html = setInner(html, 'discardSlot', discardMarkup(projection.discardCard));
   html = setInner(html, 'drawPileCount', `${projection.drawPileCount} left`);
@@ -427,19 +433,21 @@ function telegramGameTemplate(projection: GameViewProjection, state: Presentatio
     PLAYER_COUNT: String(projection.players.length),
     REVISION: String(projection.revision),
     CURRENT_TURN: esc(current?.displayName ?? projection.turnLabel),
-    TIMER_SECONDS: '35',
+    TIMER_SECONDS: honestTimerLabel(projection),
     DISCARD_MARKUP: telegramDiscardMarkup(projection.discardCard),
     DRAW_PILE_COUNT: String(projection.drawPileCount),
     DRAW_DISABLED: String(!canDraw),
     DRAW_PILE_BACK: telegramCardBackMarkup(),
     PLAYER_RAIL: telegramPlayerRail(projection),
     ACTIVE_STATE: activeStateMarkup,
-    WILD_PICKER: '',
-    DECISION_CONTROLS: '',
+    WILD_PICKER: projection.availableActions.canSelectWildColor
+      ? `<div class="tg-wild-picker">${projection.availableActions.wildColors.map((color) => `<button class="tg-button" type="button" data-action="select-wild-color" data-wild-color="${esc(color)}">${esc(color)}</button>`).join('')}</div>`
+      : '',
+    DECISION_CONTROLS: renderEffectControls(projection, 'telegram'),
     HAND_COUNT: String(projection.currentPlayer.hand.length),
     HAND_MARKUP: telegramHandMarkup(projection),
-    PASS_DISABLED: 'true',
-    REWIND_DISABLED: 'true',
+    PASS_DISABLED: String(!projection.availableActions.canPass),
+    REWIND_DISABLED: String(!projection.availableActions.canRewind),
     STATUS_TONE: 'success',
     STATUS_MESSAGE: projection.source === 'server'
       ? `Connected to shared game session ${esc(projection.sessionId)}.`
@@ -463,7 +471,7 @@ export function renderCribbitHome(input: { readonly busy: boolean; readonly erro
   if (input.surface === 'telegram') return telegramRoomCreation(input);
   const fixture = {
     ...({} as GameViewProjection),
-    source: 'fixture-preview', sessionId: '', roomName: 'Night Squad', modeLabel: 'Party', round: 1, revision: 0, status: 'waiting', connection: 'connected', players: [], currentPlayer: { playerId: '', hand: [] }, drawPileCount: 0, discardCard: null, activeColor: null, direction: 'clockwise', currentTurnPlayerId: null, activeEffect: null, turnLabel: 'You', winner: null, canStartGame: false, availableActions: { canDraw: false, playableCardIds: [] },
+    source: 'fixture-preview', sessionId: '', roomName: 'Night Squad', modeLabel: 'Party', round: 1, revision: 0, status: 'waiting', connection: 'connected', players: [], currentPlayer: { playerId: '', hand: [] }, drawPileCount: 0, discardCard: null, activeColor: null, direction: 'clockwise', currentTurnPlayerId: null, activeEffect: null, turnLabel: 'You', winner: null, canStartGame: false, availableActions: { canDraw: false, playableCardIds: [], canSelectWildColor: false, wildColors: [], canSelectTarget: false, eligibleTargetIds: [], canSelectPromptSource: false, canSubmitManualPrompt: false, canCommitPrompt: false, canAnswer: false, canPass: false, canNope: false, nopeCardIds: [], canRewind: false, canFlag: false, canSelectEffectTarget: false, canSubmitEffectPrompt: false, canSelectEffectChoice: false, effectChoices: [], canAnswerEffect: false, canRefuseEffect: false, canVote: false, voteCandidates: [], canNameAnswerPlayer: false, eligibleAnswerPlayerIds: [], canDecideReveal: false }, dueAtEpochMs: null, social: null, effect: null, discardPileCount: 0, resolvedDiscard: [],
   } as GameViewProjection;
   return hydrateWebTemplate(fixture, createPresentationState(), 'lobby', input);
 }

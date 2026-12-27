@@ -34,6 +34,16 @@ export interface CanonicalZones {
   readonly drawPile: readonly CardInstanceId[];
   readonly discardPile: readonly CardInstanceId[];
   readonly hands: Readonly<Record<PlayerId, readonly CardInstanceId[]>>;
+  /** Cards drawn into the forced-on-draw FIFO and not yet resolved. */
+  readonly pendingForced?: readonly CardInstanceId[];
+}
+
+export type ForcedAcquisitionKind = 'voluntary-draw' | 'penalty-draw';
+
+export interface CanonicalForcedQueueItem {
+  readonly cardInstanceId: CardInstanceId;
+  readonly playerId: PlayerId;
+  readonly acquisition: ForcedAcquisitionKind;
 }
 
 export interface CanonicalSealedSubmission {
@@ -104,4 +114,85 @@ export interface CanonicalGameState {
   readonly winnerBoundary: WinnerBoundaryState;
   readonly lifecycle?: CanonicalGameLifecycle;
   readonly turn?: CanonicalTurnState | null;
+  readonly forcedQueue?: readonly CanonicalForcedQueueItem[];
+  readonly pendingWild?: { readonly actorPlayerId: PlayerId; readonly cardInstanceId: CardInstanceId } | null;
+  readonly pendingSocial?: {
+    readonly family: 'truth' | 'dare';
+    readonly actorPlayerId: PlayerId;
+    readonly targetPlayerId: PlayerId | null;
+    readonly cardInstanceId: CardInstanceId;
+    readonly entry: 'play' | 'forced-draw';
+    readonly stage: 'select-target' | 'select-source' | 'manual-prompt' | 'prompt-preview' | 'respond';
+    readonly prompt: {
+      readonly promptId: string;
+      readonly family: 'truth' | 'dare';
+      readonly text: string;
+      readonly source: 'original' | 'manual' | 'roulette';
+      readonly authorPlayerId: string | null;
+    } | null;
+    readonly promptPublic: boolean;
+    readonly publicResult: 'answered' | 'completed' | 'passed' | 'noped' | null;
+  } | null;
+  readonly rewindUsedPlayerIds?: readonly PlayerId[];
+  readonly sealedAnswers?: readonly {
+    readonly family: 'truth' | 'dare' | 'truth_or_chaos' | 'reverse_confession';
+    readonly playerId: PlayerId;
+    readonly mode: 'type' | 'answered-live' | 'speak';
+    readonly text: string | null;
+  }[];
+  readonly moderationFlags?: readonly {
+    readonly promptId: string;
+    readonly reporterPlayerId: PlayerId;
+  }[];
+  readonly lastSocialResult?: {
+    readonly family: 'truth' | 'dare';
+    readonly actorPlayerId: PlayerId;
+    readonly targetPlayerId: PlayerId | null;
+    readonly publicResult: 'answered' | 'completed' | 'passed' | 'noped' | null;
+  } | null;
+  readonly pendingEffect?: CanonicalPendingEffect | null;
+  readonly runtimeCards?: Readonly<Record<CardInstanceId, { readonly family: string; readonly sourceCardInstanceId?: CardInstanceId }>>;
+  readonly removedCardIds?: readonly CardInstanceId[];
+  readonly convertedSkipToDraw?: boolean;
+  readonly chaosReverseActive?: boolean;
+  readonly lastChaosResult?: {
+    readonly actorPlayerId: PlayerId;
+    readonly chaosEffect: 'blind_swap' | 'reverse_order';
+    readonly cardInstanceId: CardInstanceId;
+  } | null;
+  readonly lastTruthOrChaosResult?: {
+    readonly actorPlayerId: PlayerId;
+    readonly cardInstanceId: CardInstanceId;
+    readonly outcome: 'unanimous' | 'group-dare-resolved';
+  } | null;
+  readonly lastReverseConfessionResult?: {
+    readonly actorPlayerId: PlayerId;
+    readonly targetPlayerId: PlayerId;
+    readonly cardInstanceId: CardInstanceId;
+    readonly publicResult: 'confessed';
+  } | null;
+  readonly lastDuelResult?: {
+    readonly challengerPlayerId: PlayerId;
+    readonly opponentPlayerId: PlayerId | null;
+    readonly winnerPlayerId: PlayerId | null;
+    readonly outcome: 'unique-top' | 'tie' | 'no-voters' | 'two-player' | 'timeout';
+  } | null;
+  readonly duelRecapWins?: Readonly<Record<PlayerId, number>>;
+  readonly ghostTurnsRemaining?: Readonly<Record<PlayerId, number>>;
+}
+
+export interface CanonicalPendingEffect {
+  readonly family: string;
+  readonly actorPlayerId: PlayerId;
+  readonly cardInstanceId: CardInstanceId;
+  readonly entry: 'play' | 'forced-draw';
+  readonly stage: string;
+  readonly targetPlayerId: PlayerId | null;
+  readonly secondaryPlayerId: PlayerId | null;
+  readonly promptText: string | null;
+  readonly mode: string | null;
+  readonly votes: Readonly<Record<PlayerId, string>>;
+  readonly answers: Readonly<Record<PlayerId, string>>;
+  readonly chaosEffect: 'blind_swap' | 'reverse_order' | null;
+  readonly blockedReason: string | null;
 }

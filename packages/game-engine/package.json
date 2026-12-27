@@ -8,6 +8,7 @@
   },
   "dependencies": {
     "@cribbit/cards": "0.0.0",
-    "@cribbit/contracts": "0.0.0"
+    "@cribbit/contracts": "0.0.0",
+    "@cribbit/prompts": "0.0.0"
   }
 }

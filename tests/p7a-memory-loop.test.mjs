@@ -66,13 +66,13 @@ test('memory API creates, joins, starts, draws and syncs canonical users without
     }));
     assert.equal(started.projection.status, 'active');
 
-    const draw = await json(await fetch(`${baseUrl}/api/sessions/${created.player.sessionId}/commands`, {
+    const drawResponse = await fetch(`${baseUrl}/api/sessions/${created.player.sessionId}/commands`, {
       method: 'POST',
       headers: { 'content-type': 'application/json', cookie: ada.cookie },
       body: JSON.stringify({ expectedRevision: started.projection.revision, command: { kind: 'DRAW_CARD' } })
-    }));
+    });
+    const draw = await drawResponse.json();
     assert.equal(draw.ok, true);
-
     const other = await json(await fetch(`${baseUrl}/api/sessions/${created.player.sessionId}/projection`, {
       headers: { cookie: ben.cookie }
     }));

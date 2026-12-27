@@ -2853,9 +2853,9 @@ Group correctness challenge and Dare consequence flow. Preserve unresolved group
 
 ### `SOC-014` - Ghost / remaining canonical special families
 
-**Status:** `NOT STARTED`
+**Status:** `IN PROGRESS` — local Ghost correction on PR #16 head `25b7c65517bb4598f5d9f0c1bd75dd7aea4dc988`.
 
-Implement only locked semantics.
+Owner-confirmed PLAY → ARM → FLIP/ACTIVATE → TWO GHOST TURNS lifecycle. The server preserves an armed face-down discard with an owner-scoped persistent effect; a separate owner command flips it and starts two personal turns without advancing the turn. Shared projections mask the face and reserve the physical card during recycling until expiry. Other card families and unresolved penalty/old attack policies are unchanged. Local tests only; no publication, merge, hosted migration or deployment. Broader roadmap status unchanged.
 
 ### `SOC-015` - Nope / Rewind / Pass / Flag controls
 

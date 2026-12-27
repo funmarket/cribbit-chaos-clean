@@ -81,7 +81,9 @@ function cardIds(state: CanonicalGameState): readonly CardInstanceId[] {
   return [
     ...state.zones.drawPile,
     ...state.zones.discardPile,
-    ...Object.values(state.zones.hands).flat()
+    ...Object.values(state.zones.hands).flat(),
+    ...(state.zones.pendingForced ?? []),
+    ...(state.removedCardIds ?? [])
   ];
 }
 
@@ -128,6 +130,21 @@ export function validateCanonicalState(state: CanonicalGameState): void {
   }
 
   assertUnique(cardIds(state), 'physical card instance ID');
+
+  const forcedQueue = state.forcedQueue ?? [];
+  assertUnique(forcedQueue.map((item) => item.cardInstanceId), 'forced-queue card instance ID');
+  const pendingForced = new Set(state.zones.pendingForced ?? []);
+  for (const item of forcedQueue) {
+    assertKnownPlayer(knownPlayers, item.playerId, 'Forced-on-draw queue');
+    if (!pendingForced.has(item.cardInstanceId)) {
+      throw new Error(`Forced-queue card ${item.cardInstanceId} is not in the pending-forced zone`);
+    }
+  }
+  for (const cardId of pendingForced) {
+    if (!forcedQueue.some((item) => item.cardInstanceId === cardId)) {
+      throw new Error(`Pending-forced card ${cardId} is missing from the forced-on-draw queue`);
+    }
+  }
 
   const continuationIds = state.continuations.map(
     (continuation) => continuation.continuationId
@@ -252,6 +269,13 @@ export function validateCanonicalState(state: CanonicalGameState): void {
     }
   }
 
+  if (state.pendingWild) {
+    assertKnownPlayer(knownPlayers, state.pendingWild.actorPlayerId, 'Pending Wild');
+    if (state.rootFlow === null) {
+      throw new Error('Pending Wild requires an active root flow');
+    }
+  }
+
   if (state.winnerBoundary.status === 'declared') {
     assertKnownPlayer(
       knownPlayers,
@@ -263,6 +287,13 @@ export function validateCanonicalState(state: CanonicalGameState): void {
     }
     if (state.continuations.length > 0) {
       throw new Error('A winner cannot be declared while continuations remain unresolved');
+    }
+    if ((state.forcedQueue?.length ?? 0) > 0 || (state.zones.pendingForced?.length ?? 0) > 0) {
+      throw new Error('A winner cannot be declared while forced-on-draw obligations remain');
+    }
+    const winnerHand = state.zones.hands[state.winnerBoundary.winnerPlayerId] ?? [];
+    if (winnerHand.length !== 0) {
+      throw new Error('A winner cannot be declared while the winner hand is not empty');
     }
   }
 }
@@ -279,9 +310,11 @@ function assertCardConservation(
 ): void {
   const beforeIds = [...cardIds(before)].sort();
   const afterIds = [...cardIds(after)].sort();
+  const generated = Object.keys(after.runtimeCards ?? {}).filter((cardId) => !(before.runtimeCards ?? {})[cardId]);
+  const allowedAfter = afterIds.filter((cardId) => !generated.includes(cardId));
   if (
-    beforeIds.length !== afterIds.length ||
-    beforeIds.some((id, index) => id !== afterIds[index])
+    beforeIds.length !== allowedAfter.length ||
+    beforeIds.some((id, index) => id !== allowedAfter[index])
   ) {
     throw new Error('Engine transition violated physical card conservation');
   }

@@ -1,4 +1,5 @@
 import type { GameViewProjection } from '../../contracts/src/view.ts';
+import { renderEffectControls } from './effect-controls.ts';
 import { renderWebProjectionCard } from './web-card-presentation.ts';
 
 export interface WebPresentationBindingState {
@@ -116,7 +117,7 @@ export function updateWebPresentation(root: HTMLElement, state: WebPresentationB
   setText(root, '#gameRoomName', projection.roomName);
   setText(root, '#gameRoomMeta', `${projection.players.length} players • ${projection.modeLabel} • ${projection.sessionId}`);
   setText(root, '#currentTurnName', currentTurn?.displayName ?? projection.turnLabel);
-  setText(root, '#timerValue', '—');
+  setText(root, '#timerValue', projection.dueAtEpochMs == null ? '—' : String(Math.max(0, Math.ceil((projection.dueAtEpochMs - Date.now()) / 1000))));
   setText(root, '#stageChip', projection.status);
   setText(root, '#boardPhaseLabel', projection.activeEffect ?? 'Play / Draw');
   setText(root, '#activeChallengeTitle', projection.activeEffect ?? 'Play or draw');
@@ -130,6 +131,28 @@ export function updateWebPresentation(root: HTMLElement, state: WebPresentationB
   setText(root, '#drawPileCount', `${projection.drawPileCount} left`);
   setText(root, '#handCount', `${projection.currentPlayer.hand.length} cards`);
   setHtml(root, '#handScroll', handMarkup(projection));
+  const effectControls = renderEffectControls(projection, 'web');
+  if (effectControls) {
+    setHtml(root, '#activeChallengeCopy', effectControls);
+  } else if (projection.social?.publicPrompt) {
+    setText(root, '#activeChallengeCopy', projection.social.publicPrompt);
+  } else if (projection.effect?.stage === 'resolved' && projection.effect.publicResult && !projection.social) {
+    setText(root, '#activeChallengeCopy', projection.effect.duelWinnerPlayerId ? `Duel recap winner: ${projection.effect.duelWinnerPlayerId}` : 'Duel recap: no Duel winner');
+  }
+  if (projection.status === 'waiting') {
+    const roomCopy = `Room ${projection.sessionId}. Share this code so another player can join.`;
+    setText(root, '#lobbyTitle', `Room ${projection.sessionId}`);
+    setText(root, '.panel-subtitle', roomCopy);
+  }
+  if (projection.availableActions.canSelectWildColor) {
+    setHtml(
+      root,
+      '#activeChallengeCopy',
+      projection.availableActions.wildColors
+        .map((color) => `<button class="button" type="button" data-action="select-wild-color" data-wild-color="${escapeHtml(color)}">${escapeHtml(color)}</button>`)
+        .join(''),
+    );
+  }
   setHtml(root, '#statsGrid', statsGrid(projection));
   setHtml(root, '#champPanel', championPanel(projection));
   setText(root, '#directionLabel', projection.direction === 'clockwise' ? 'Clockwise' : 'Counter-clockwise');
@@ -137,10 +160,16 @@ export function updateWebPresentation(root: HTMLElement, state: WebPresentationB
   setText(
     root,
     '#authorityCopy',
-    state.error ?? 'Server projection owns legality, hand ownership, winner and revision.',
+    state.error ?? (projection.status === 'waiting'
+      ? `Room ${projection.sessionId}. Share this code so another player can join.`
+      : 'Server projection owns legality, hand ownership, winner and revision.'),
   );
 
   root.querySelectorAll<HTMLButtonElement>('[data-draw-control]').forEach(button => {
     setDisabled(button, state.busy || !projection.availableActions.canDraw);
   });
+  setDisabled(root.querySelector<HTMLButtonElement>('[data-action="safety-pass"]'), state.busy || !projection.availableActions.canPass);
+  setDisabled(root.querySelector<HTMLButtonElement>('[data-action="safety-rewind"]'), state.busy || !projection.availableActions.canRewind);
+  setDisabled(root.querySelector<HTMLButtonElement>('[data-action="use-nope"]'), state.busy || !projection.availableActions.canNope);
+  setDisabled(root.querySelector<HTMLButtonElement>('[data-action="safety-flag"]'), state.busy || !projection.availableActions.canFlag);
 }

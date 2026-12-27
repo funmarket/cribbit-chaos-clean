@@ -39,6 +39,8 @@ export function createFixturePreview(status: ProjectionStatus = 'active'): Reado
     },
     drawPileCount: 79,
     discardCard: { instanceId:'discard-cyan-7', family:'number', label:'7', copy:2, color:'cyan', value:7 },
+    discardPileCount: 1,
+    resolvedDiscard: [{ instanceId:'discard-cyan-7', family:'number', label:'7', copy:2, color:'cyan', value:7 }],
     activeColor:'cyan',
     direction:'clockwise',
     currentTurnPlayerId: resolved ? null : 'you',
@@ -46,7 +48,10 @@ export function createFixturePreview(status: ProjectionStatus = 'active'): Reado
     turnLabel: resolved ? 'Round resolved' : 'Your turn',
     winner: resolved ? { playerId:'maya', displayName:'Maya' } : null,
     canStartGame: false,
-    availableActions: { canDraw: !resolved, playableCardIds: ['c-lime-7'] }
+    availableActions: { canDraw: !resolved, playableCardIds: ['c-lime-7'], canSelectWildColor: false, wildColors: [], canSelectTarget: false, eligibleTargetIds: [], canSelectPromptSource: false, canSubmitManualPrompt: false, canCommitPrompt: false, canAnswer: false, canPass: false, canNope: false, nopeCardIds: [], canRewind: false, canFlag: false, canSelectEffectTarget: false, canSubmitEffectPrompt: false, canSelectEffectChoice: false, effectChoices: [], canAnswerEffect: false, canRefuseEffect: false, canVote: false, voteCandidates: [], canNameAnswerPlayer: false, eligibleAnswerPlayerIds: [], canDecideReveal: false },
+    dueAtEpochMs: null,
+    social: null,
+    effect: null
   };
   return deepFreeze({ projection });
 }

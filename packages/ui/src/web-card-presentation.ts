@@ -1,5 +1,5 @@
 import type { GameViewCard } from '../../contracts/src/view.ts';
-import { resolveCardFaceAsset } from '../../cards/src/presentation.ts';
+import { CARD_BACK_ASSET, resolveCardFaceAsset } from '../../cards/src/presentation.ts';
 import type { CardPresentationIdentity } from '../../cards/src/types.ts';
 
 const SPECIAL_FAMILIES = new Set<CardPresentationIdentity['family']>([
@@ -78,7 +78,7 @@ export function renderWebProjectionCard(
   interactive: boolean,
   legal: boolean,
 ): string {
-  const asset = resolveWebCardFaceAsset(card);
+  const asset = card.family === 'face-down' ? CARD_BACK_ASSET : resolveWebCardFaceAsset(card);
   const element = interactive ? 'button' : 'div';
   const action = interactive ? ' data-action="play-card"' : '';
   const disabled = interactive && !legal ? ' disabled' : '';

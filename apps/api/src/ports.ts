@@ -43,6 +43,13 @@ export interface CommandTransactionPort {
 
 export interface PlayableAuthoritativeInputs {
   readonly actorPlayerId: PlayerId;
+  readonly roulettePrompt?: {
+    readonly promptId: string;
+    readonly family: 'truth' | 'dare';
+    readonly text: string;
+    readonly source: 'original' | 'manual' | 'roulette';
+    readonly authorPlayerId: string | null;
+  } | null;
 }
 
 export interface ResolvedEngineCommand {
