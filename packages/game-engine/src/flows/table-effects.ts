@@ -53,12 +53,61 @@ function openEffect(state: CanonicalGameState, effect: CanonicalPendingEffect): 
   };
 }
 
+function mixUint32(value: number): number {
+  let h = value | 0;
+  h = Math.imul(h ^ (h >>> 16), 0x85ebca6b);
+  h = Math.imul(h ^ (h >>> 13), 0xc2b2ae35);
+  return (h ^ (h >>> 16)) >>> 0;
+}
+
+function deterministicFallbackEntropy(state: CanonicalGameState, cardInstanceId: CardInstanceId): number {
+  let hash = 2166136261;
+  const seed = `${state.gameId}:${state.revision}:${cardInstanceId}`;
+  for (let i = 0; i < seed.length; i += 1) {
+    hash ^= seed.charCodeAt(i);
+    hash = Math.imul(hash, 16777619);
+  }
+  return hash >>> 0;
+}
+
+export function selectChaosEffectKind(entropy: number): 'blind_swap' | 'reverse_order' {
+  return (mixUint32(entropy) & 1) === 0 ? 'blind_swap' : 'reverse_order';
+}
+
+function pickRandomCards(
+  hand: readonly CardInstanceId[],
+  count: number,
+  seed: number
+): { readonly outgoing: readonly CardInstanceId[]; readonly retained: readonly CardInstanceId[] } {
+  if (hand.length <= count) {
+    return { outgoing: [...hand], retained: [] };
+  }
+  const indices = hand.map((_, index) => index);
+  let state = mixUint32(seed) || 1;
+  for (let i = 0; i < count; i += 1) {
+    state = mixUint32(state + i + 0x9e3779b9);
+    const j = i + (state % (indices.length - i));
+    const tmp = indices[i];
+    indices[i] = indices[j];
+    indices[j] = tmp;
+  }
+  const picked = new Set(indices.slice(0, count));
+  const outgoing: CardInstanceId[] = [];
+  const retained: CardInstanceId[] = [];
+  hand.forEach((cardId, index) => {
+    if (picked.has(index)) outgoing.push(cardId);
+    else retained.push(cardId);
+  });
+  return { outgoing, retained };
+}
+
 export function beginForcedFamily(input: {
   readonly state: CanonicalGameState;
   readonly family: string;
   readonly actorPlayerId: PlayerId;
   readonly cardInstanceId: CardInstanceId;
   readonly entry: 'play' | 'forced-draw';
+  readonly entropy?: number;
 }): CanonicalGameState {
   if (input.family === 'truth' || input.family === 'dare') {
     return beginSocialFlow({
@@ -74,18 +123,18 @@ export function beginForcedFamily(input: {
     const clearedDirection = held.chaosReverseActive
       ? (held.turn?.direction === 'counterclockwise' ? 'clockwise' : 'counterclockwise')
       : held.turn?.direction;
-    const cleared = {
+    const cleared: CanonicalGameState = {
       ...held,
       chaosReverseActive: false,
       turn: held.turn && clearedDirection ? { ...held.turn, direction: clearedDirection } : held.turn,
       persistentEffects: held.persistentEffects.filter((effect) => effect.effectKind !== 'chaos-reverse-order')
     };
-    return openEffect(cleared, {
+    const opened = openEffect(cleared, {
       family: 'chaos',
       actorPlayerId: input.actorPlayerId,
       cardInstanceId: input.cardInstanceId,
       entry: input.entry,
-      stage: 'select-effect',
+      stage: 'resolving',
       targetPlayerId: null,
       secondaryPlayerId: null,
       promptText: null,
@@ -93,8 +142,11 @@ export function beginForcedFamily(input: {
       votes: {},
       answers: {},
       chaosEffect: null,
-      blockedReason: 'RULE-CHAOS-005'
+      blockedReason: null
     });
+    const resolvedEntropy = input.entropy ?? deterministicFallbackEntropy(cleared, input.cardInstanceId);
+    const applied = applyChaosEffect(opened, resolvedEntropy);
+    return applied.status === 'accepted' ? applied.state : opened;
   }
   const stage = input.family === 'paranoia' || input.family === 'duel' || input.family === 'truth_or_chaos' ? 'select-source'
     : input.family === 'machiavelli' ? 'select-effect'
@@ -116,7 +168,7 @@ export function beginForcedFamily(input: {
   });
 }
 
-export function startNextForcedInteraction(state: CanonicalGameState): CanonicalGameState {
+export function startNextForcedInteraction(state: CanonicalGameState, entropy?: number): CanonicalGameState {
   if (state.pendingSocial || state.pendingEffect) return state;
   const head = (state.forcedQueue ?? []).find((item) => item.cardInstanceId !== state.pendingEffect?.cardInstanceId);
   if (!head) return state;
@@ -128,7 +180,8 @@ export function startNextForcedInteraction(state: CanonicalGameState): Canonical
     family,
     actorPlayerId: head.playerId,
     cardInstanceId: head.cardInstanceId,
-    entry: 'forced-draw'
+    entry: 'forced-draw',
+    entropy
   });
 }
 
@@ -151,12 +204,12 @@ function resolveHeldCard(state: CanonicalGameState, cardInstanceId: CardInstance
 export function finishPendingEffect(
   state: CanonicalGameState,
   actorPlayerId: PlayerId,
-  options: { readonly advanceTurn?: boolean; readonly nextTurnPlayerId?: PlayerId } = {}
+  options: { readonly advanceTurn?: boolean; readonly nextTurnPlayerId?: PlayerId; readonly entropy?: number } = {}
 ): CanonicalGameState {
   const effect = state.pendingEffect;
   if (!effect) return state;
   const resolved = resolveHeldCard(state, effect.cardInstanceId);
-  const next = startNextForcedInteraction(resolved);
+  const next = startNextForcedInteraction(resolved, options.entropy);
   if (next.pendingSocial || next.pendingEffect || (next.forcedQueue ?? []).some((item) => item.cardInstanceId !== next.pendingEffect?.cardInstanceId)) {
     return { ...next, winnerBoundary: { status: 'blocked', blockerRefs: ['RULE-CONTINUATION-004'] } };
   }
@@ -503,13 +556,18 @@ export function selectTruthOrChaosQuestion(state: CanonicalGameState, actorPlaye
   };
 }
 
-export function applyChaosReverseOrder(state: CanonicalGameState) {
+export function applyChaosReverseOrder(state: CanonicalGameState, entropy?: number) {
   const effect = state.pendingEffect;
   if (!effect || effect.family !== 'chaos') return { status: 'rejected' as const, reason: 'CHAOS_NOT_ACTIVE' };
   const nextDirection = state.turn?.direction === 'counterclockwise' ? 'clockwise' : 'counterclockwise';
   const reversed: CanonicalGameState = {
     ...state,
     chaosReverseActive: true,
+    lastChaosResult: {
+      actorPlayerId: effect.actorPlayerId,
+      chaosEffect: 'reverse_order',
+      cardInstanceId: effect.cardInstanceId
+    },
     persistentEffects: [
       ...state.persistentEffects.filter((entry) => entry.effectKind !== 'chaos-reverse-order'),
       {
@@ -524,20 +582,53 @@ export function applyChaosReverseOrder(state: CanonicalGameState) {
     turn: state.turn ? { ...state.turn, direction: nextDirection } : state.turn,
     pendingEffect: { ...effect, chaosEffect: 'reverse_order', blockedReason: null }
   };
-  return { status: 'accepted' as const, state: finishPendingEffect(reversed, effect.actorPlayerId) };
+  return { status: 'accepted' as const, state: finishPendingEffect(reversed, effect.actorPlayerId, { entropy }) };
 }
 
 export function applyBlindSwap(state: CanonicalGameState, entropy: number) {
   const effect = state.pendingEffect;
   if (!effect || effect.family !== 'chaos') return { status: 'rejected' as const, reason: 'CHAOS_NOT_ACTIVE' };
-  if (state.players.some((player) => (state.zones.hands[player.playerId] ?? []).length < 3)) {
-    return { status: 'rejected' as const, reason: 'RULE-BLIND-SWAP-006' };
+  const ordered = [...state.players].sort((a, b) => a.seat - b.seat);
+  if (ordered.length < 2) {
+    return { status: 'accepted' as const, state: finishPendingEffect({ ...state, pendingEffect: { ...effect, chaosEffect: 'blind_swap', blockedReason: null } }, effect.actorPlayerId, { entropy }) };
   }
-  return { status: 'rejected' as const, reason: 'RULE-BLIND-SWAP-007', entropy };
+  const outgoing = new Map<PlayerId, readonly CardInstanceId[]>();
+  const retained = new Map<PlayerId, readonly CardInstanceId[]>();
+  ordered.forEach((player, index) => {
+    const hand = state.zones.hands[player.playerId] ?? [];
+    const split = pickRandomCards(hand, 3, entropy ^ Math.imul(index + 1, 2654435761) ^ state.revision);
+    outgoing.set(player.playerId, split.outgoing);
+    retained.set(player.playerId, split.retained);
+  });
+  const nextHands: Record<PlayerId, CardInstanceId[]> = {};
+  ordered.forEach((player, index) => {
+    const sender = ordered[(index - 1 + ordered.length) % ordered.length];
+    nextHands[player.playerId] = [
+      ...(retained.get(player.playerId) ?? []),
+      ...(outgoing.get(sender.playerId) ?? [])
+    ];
+  });
+  const swapped: CanonicalGameState = {
+    ...state,
+    zones: {
+      ...state.zones,
+      hands: nextHands
+    },
+    lastChaosResult: {
+      actorPlayerId: effect.actorPlayerId,
+      chaosEffect: 'blind_swap',
+      cardInstanceId: effect.cardInstanceId
+    },
+    pendingEffect: { ...effect, chaosEffect: 'blind_swap', blockedReason: null }
+  };
+  return { status: 'accepted' as const, state: finishPendingEffect(swapped, effect.actorPlayerId, { entropy }) };
 }
 
 export function applyChaosEffect(state: CanonicalGameState, entropy: number) {
   const effect = state.pendingEffect;
   if (!effect || effect.family !== 'chaos') return { status: 'rejected' as const, reason: 'CHAOS_NOT_ACTIVE' };
-  return { status: 'rejected' as const, reason: 'CHAOS_WEIGHTS_UNRESOLVED', entropy };
+  const selected = selectChaosEffectKind(entropy);
+  return selected === 'blind_swap'
+    ? applyBlindSwap(state, entropy)
+    : applyChaosReverseOrder(state, entropy);
 }

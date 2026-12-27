@@ -263,7 +263,7 @@ export function isExecutableCardPlay(state: CanonicalGameState, playerId: Player
   return family !== undefined && EXECUTABLE_PLAY_FAMILIES.has(family) && isCanonicalHandPlayEligible(state, playerId, cardInstanceId);
 }
 
-function drawCardDefinition(): EngineTransitionDefinition<DrawCardCommandPayload, { readonly actorPlayerId: PlayerId }, EngineEffect> {
+function drawCardDefinition(): EngineTransitionDefinition<DrawCardCommandPayload, SocialAuthoritativeInputs, EngineEffect> {
   return {
     ruleRefs: ['RULE-ACQUISITION', 'RULE-TURN', 'RULE-CONTINUATION'],
     cardConservation: 'preserve',
@@ -279,7 +279,7 @@ function drawCardDefinition(): EngineTransitionDefinition<DrawCardCommandPayload
       if (acquired.status === 'rejected') return acquired;
       const drawnCard = acquired.result.drawnCardIds[0];
       if (acquired.result.forcedCardIds.length > 0) {
-        const started = startNextForcedInteraction(acquired.result.state);
+        const started = startNextForcedInteraction(acquired.result.state, authoritativeInputs.entropy);
         return {
           status: 'accepted',
           state: started,
@@ -287,7 +287,7 @@ function drawCardDefinition(): EngineTransitionDefinition<DrawCardCommandPayload
         };
       }
       const drawnState = state.pendingEffect?.family === 'hijack' && state.pendingEffect.stage === 'takeover'
-        ? finishPendingEffect({ ...acquired.result.state, pendingEffect: state.pendingEffect }, state.pendingEffect.actorPlayerId, { nextTurnPlayerId: actorPlayerId, advanceTurn: true })
+        ? finishPendingEffect({ ...acquired.result.state, pendingEffect: state.pendingEffect }, state.pendingEffect.actorPlayerId, { nextTurnPlayerId: actorPlayerId, advanceTurn: true, entropy: authoritativeInputs.entropy })
         : withAdvancedTurn(acquired.result.state, actorPlayerId);
       return {
         status: 'accepted',
@@ -298,7 +298,7 @@ function drawCardDefinition(): EngineTransitionDefinition<DrawCardCommandPayload
   };
 }
 
-function playCardDefinition(): EngineTransitionDefinition<PlayCardCommandPayload, { readonly actorPlayerId: PlayerId }, EngineEffect> {
+function playCardDefinition(): EngineTransitionDefinition<PlayCardCommandPayload, SocialAuthoritativeInputs, EngineEffect> {
   return {
     ruleRefs: ['RULE-NUMBER', 'RULE-SKIP', 'RULE-REVERSE', 'RULE-WILD', 'RULE-TURN', 'RULE-CONTINUATION'],
     cardConservation: 'preserve',
@@ -340,7 +340,8 @@ function playCardDefinition(): EngineTransitionDefinition<PlayCardCommandPayload
             family,
             actorPlayerId,
             cardInstanceId: command.cardInstanceId,
-            entry: 'play'
+            entry: 'play',
+            entropy: authoritativeInputs.entropy
           }),
           effects: [{ kind: 'CARD_PLAYED', playerId: actorPlayerId, cardInstanceId: command.cardInstanceId }]
         };
@@ -435,9 +436,9 @@ function socialDefinition(): EngineTransitionDefinition<GameCommandPayload, Soci
       if (applied.status === 'rejected') return applied;
       let continued = applied.state.pendingSocial || applied.state.pendingEffect
         ? applied.state
-        : startNextForcedInteraction(applied.state);
+        : startNextForcedInteraction(applied.state, authoritativeInputs.entropy);
       if (!continued.pendingSocial && continued.pendingEffect?.family === 'hijack' && continued.pendingEffect.stage === 'takeover-resolving') {
-        continued = finishPendingEffect({ ...continued, pendingEffect: { ...continued.pendingEffect, stage: 'takeover' } }, continued.pendingEffect.actorPlayerId, { nextTurnPlayerId: continued.pendingEffect.targetPlayerId ?? continued.pendingEffect.actorPlayerId, advanceTurn: true });
+        continued = finishPendingEffect({ ...continued, pendingEffect: { ...continued.pendingEffect, stage: 'takeover' } }, continued.pendingEffect.actorPlayerId, { nextTurnPlayerId: continued.pendingEffect.targetPlayerId ?? continued.pendingEffect.actorPlayerId, advanceTurn: true, entropy: authoritativeInputs.entropy });
       }
       return { status: 'accepted', state: continued, effects: [{ kind: command.kind, playerId: actorPlayerId }] };
     }
@@ -533,11 +534,18 @@ export function resolvePlayableEngineCommand(input: {
   readonly actorPlayerId: PlayerId;
   readonly command: GameCommandPayload;
   readonly roulettePrompt?: EstablishedPrompt | null;
+  readonly entropy?: number;
+  readonly nowEpochMs?: number;
 }): {
   readonly authoritativeInputs: SocialAuthoritativeInputs;
   readonly definition: EngineTransitionDefinition<GameCommandPayload, SocialAuthoritativeInputs, EngineEffect>;
 } {
-  const authoritativeInputs = { actorPlayerId: input.actorPlayerId, roulettePrompt: input.roulettePrompt ?? null };
+  const authoritativeInputs: SocialAuthoritativeInputs = {
+    actorPlayerId: input.actorPlayerId,
+    roulettePrompt: input.roulettePrompt ?? null,
+    ...(input.entropy === undefined ? {} : { entropy: input.entropy }),
+    nowEpochMs: input.nowEpochMs ?? Date.now()
+  };
   if (input.command.kind === 'DRAW_CARD') return { authoritativeInputs, definition: drawCardDefinition() as EngineTransitionDefinition<GameCommandPayload, SocialAuthoritativeInputs, EngineEffect> };
   if (input.command.kind === 'PLAY_CARD') return { authoritativeInputs, definition: playCardDefinition() as EngineTransitionDefinition<GameCommandPayload, SocialAuthoritativeInputs, EngineEffect> };
   if (input.command.kind === 'SELECT_WILD_COLOR') return { authoritativeInputs, definition: selectWildColorDefinition() as EngineTransitionDefinition<GameCommandPayload, SocialAuthoritativeInputs, EngineEffect> };
@@ -674,6 +682,17 @@ export function projectGameView(state: CanonicalGameState, playerId: PlayerId): 
       publicResult: state.lastDuelResult && effect.family === 'duel' ? state.lastDuelResult.outcome : null,
       blockedReason: effect.blockedReason,
       duelWinnerPlayerId: state.lastDuelResult?.winnerPlayerId ?? null
+    } : !social && state.lastChaosResult && state.zones.discardPile.at(-1) === state.lastChaosResult.cardInstanceId ? {
+      family: 'chaos',
+      stage: 'resolved',
+      actorPlayerId: state.lastChaosResult.actorPlayerId,
+      targetPlayerId: null,
+      secondaryPlayerId: null,
+      publicPrompt: null,
+      privatePrompt: null,
+      publicResult: state.lastChaosResult.chaosEffect,
+      blockedReason: null,
+      duelWinnerPlayerId: null
     } : !social && state.lastDuelResult ? {
       family: 'duel',
       stage: 'resolved',

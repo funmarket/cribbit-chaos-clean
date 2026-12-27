@@ -114,7 +114,13 @@ export async function advanceSimulationBots(input: {
       const roulettePrompt = family && (command.kind === 'SELECT_TRUTH_PROMPT_SOURCE' || command.kind === 'SELECT_DARE_PROMPT_SOURCE' || command.kind === 'REWIND_PROMPT')
         ? selectRoulettePrompt({ family, playerCount: state.players.length, entropy: state.revision + 1 })
         : null;
-      const resolved = resolvePlayableEngineCommand({ actorPlayerId, command, roulettePrompt });
+      const resolved = resolvePlayableEngineCommand({
+        actorPlayerId,
+        command,
+        roulettePrompt,
+        entropy: state.revision + actionCount + 1,
+        nowEpochMs: Date.now()
+      });
       const transition = runEngineTransition({
         state,
         command,

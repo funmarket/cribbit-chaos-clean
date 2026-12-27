@@ -29,6 +29,8 @@ export interface CanonicalSocialFlow {
 export interface SocialAuthoritativeInputs {
   readonly actorPlayerId: PlayerId;
   readonly roulettePrompt?: EstablishedPrompt | null;
+  readonly entropy?: number;
+  readonly nowEpochMs?: number;
 }
 
 function otherPlayers(state: CanonicalGameState, actorPlayerId: PlayerId): readonly PlayerId[] {

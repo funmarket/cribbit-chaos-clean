@@ -47,6 +47,16 @@ export function settleContinuation(input: {
       lifecycle: { phase: 'resolved', hostPlayerId: state.lifecycle?.hostPlayerId ?? null }
     };
   }
+  const otherWinner = [...state.players]
+    .sort((a, b) => a.seat - b.seat)
+    .find((player) => (state.zones.hands[player.playerId] ?? []).length === 0);
+  if (otherWinner) {
+    return {
+      ...state,
+      winnerBoundary: { status: 'declared', winnerPlayerId: otherWinner.playerId },
+      lifecycle: { phase: 'resolved', hostPlayerId: state.lifecycle?.hostPlayerId ?? null }
+    };
+  }
 
   const ready: CanonicalGameState = {
     ...state,

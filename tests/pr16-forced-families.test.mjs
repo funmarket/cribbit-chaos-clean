@@ -105,9 +105,11 @@ test('a player with no legal hand play can draw and resolve TAG, Hijack, Taboo, 
   assert.equal(chosen.state.convertedSkipToDraw, true);
 });
 
-test('Chaos, Truth or Chaos and Reverse Confession stop at the unresolved rule instead of inventing an outcome', () => {
+test('Chaos resolves immediately while Truth or Chaos and Reverse Confession stop at remaining unimplemented gates', () => {
   const chaos = draw(table('chaos_01'));
-  assert.equal(chaos.state.pendingEffect?.blockedReason, 'RULE-CHAOS-005');
+  assert.equal(chaos.status, 'accepted');
+  assert.equal(chaos.state.pendingEffect, null);
+  assert.ok(chaos.state.lastChaosResult?.chaosEffect === 'blind_swap' || chaos.state.lastChaosResult?.chaosEffect === 'reverse_order');
   const toc = draw(table('truth_or_chaos_01'));
   const asked = apply(toc.state, 'p1', { kind: 'SELECT_TRUTH_OR_CHAOS_QUESTION', text: 'YES or NO: do you like this table question?' });
   assert.equal(asked.state.pendingEffect?.blockedReason, 'RULE-TRUTH-OR-CHAOS-016');

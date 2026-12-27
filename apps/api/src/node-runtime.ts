@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { randomInt, randomUUID } from 'node:crypto';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { Pool } from 'pg';
 import type { GameCommandPayload } from '@cribbit/contracts';
@@ -369,7 +369,13 @@ export function createNodeApiHandler({
                   excludePromptId: input.command.kind === 'REWIND_PROMPT' ? input.state.pendingSocial?.prompt?.promptId ?? null : null
                 })
               : null;
-            return resolvePlayableEngineCommand({ actorPlayerId: input.actorPlayerId, command: input.command, roulettePrompt });
+            return resolvePlayableEngineCommand({
+              actorPlayerId: input.actorPlayerId,
+              command: input.command,
+              roulettePrompt,
+              entropy: randomInt(0, 0x7fffffff),
+              nowEpochMs: Date.now()
+            });
           } }
         });
         const result = await service.execute({

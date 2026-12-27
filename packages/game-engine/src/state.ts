@@ -155,6 +155,11 @@ export interface CanonicalGameState {
   readonly removedCardIds?: readonly CardInstanceId[];
   readonly convertedSkipToDraw?: boolean;
   readonly chaosReverseActive?: boolean;
+  readonly lastChaosResult?: {
+    readonly actorPlayerId: PlayerId;
+    readonly chaosEffect: 'blind_swap' | 'reverse_order';
+    readonly cardInstanceId: CardInstanceId;
+  } | null;
   readonly lastDuelResult?: {
     readonly challengerPlayerId: PlayerId;
     readonly opponentPlayerId: PlayerId | null;
